@@ -8,6 +8,12 @@ while that is true a minor bump may carry a breaking change — those are marked
 
 **One line per change point.**
 
+## [0.9.1] - 2026-11-26
+
+### Changed
+
+- **CLI `0.16.1`** — the provider list is scoped to the machine's region.
+
 ## [0.9.0] - 2026-11-23
 
 ### Changed

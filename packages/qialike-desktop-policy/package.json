@@ -1,7 +1,7 @@
 {
   "name": "@qialike/qialike-desktop-policy",
   "description": "The qialike policy row: the CLI's secrets read guard and shell fences, mounted on the host plane of this profile",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "license": "MIT",
   "type": "module",
