@@ -480,7 +480,7 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  *     from 0.15.0, by 14 lines, all of them that change. The other six are byte-identical, so the
  *     catalogue, limits and effort tables this application displays do not move.
  */
-export const CLI_VERSION = '0.16.0'
+export const CLI_VERSION = '0.16.1'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {
