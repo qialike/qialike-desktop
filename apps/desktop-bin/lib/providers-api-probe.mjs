@@ -150,9 +150,24 @@ try {
   const setDefault = await post({ op: 'setDefaultModel', provider: 'deepseek-official', model: 'deepseek-v4-pro' })
   const afterDefault = await list()
 
+  // A KEY ON THE ROUTE THAT GETS REMOVED, because removals used to leave it behind: the row
+  // disappeared while `.credentials.yaml` still held a usable key, so re-adding the same route
+  // reported `keyConfigured: true` and silently reused it. Re-adding is measured below.
+  const addedKey = await post({ op: 'setKey', route: ADDED_ROUTE, value: 'sk-probe-added-not-a-real-key' })
+  const afterAddedKey = await list()
+
   const removed = await post({ op: 'remove', route: ADDED_ROUTE })
   const afterRemove = await list()
   const afterRemoveConfig = readConfig()
+  const credentialsAfterRemove = readFileSync(join(home, '.credentials.yaml'), 'utf8')
+
+  // Re-adding the same route must not resurrect the deleted key.
+  await post({
+    op: 'save',
+    route: ADDED_ROUTE,
+    profile: { displayName: 'Probe Gateway', baseURL: 'https://probe.example/v1', api: 'openai-completions', models: [{ id: 'm1' }] },
+  })
+  const afterReAdd = await list()
 
   process.stdout.write(`__REPORT__${JSON.stringify({
     // What the catalogue should contain, derived from the CLI's own route tables rather than written down
@@ -227,6 +242,12 @@ try {
       goneFromDisk: afterRemoveConfig.llm.providers[ADDED_ROUTE] === undefined,
       routeNoLongerHidden: !(afterRemoveConfig.hidden_providers ?? []).includes(ADDED_ROUTE),
       seededKept: afterRemoveConfig.llm.providers[SEEDED_ROUTE] !== undefined,
+      // THE HALF A ROW CANNOT SHOW. A removal that leaves the key behind looks identical on the
+      // page — the row is gone either way — and only a later re-add reveals it, by reporting
+      // `keyConfigured: true` for a provider the user just deleted.
+      keyWasStored: routeOf(afterAddedKey.body, ADDED_ROUTE)?.keyConfigured === true,
+      keyGoneAfterRemove: !credentialsAfterRemove.includes(ADDED_ROUTE.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')),
+      keyStillGoneAfterReAdd: routeOf(afterReAdd.body, ADDED_ROUTE)?.keyConfigured === false,
     },
   })}\n`)
 

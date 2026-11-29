@@ -30,11 +30,15 @@
  * declares, with its own endpoint. It must survive BOTH regions — that is the whole
  * point of the rule, and it is invisible to every static check.
  *
- * Usage: `node region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion]`
+ * Usage: `node region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion] [disabledCsv]`
  *
  *   · `<cn|global>`     `QIALIKE_REGION` for the boot;
  *   · `[configRegion]`  when given, also written to `qialike.json` as `region` — the
- *                       durable override, which outranks the environment.
+ *                       durable override, which outranks the environment;
+ *   · `[disabledCsv]`   comma-separated routes written to `hidden_providers`, i.e. what the
+ *                       user switched off on the page. A route that is ALSO withheld by the
+ *                       region must still stay off the list — that overlap is the defect
+ *                       this argument exists to exercise.
  *
  * Prints one JSON object.
  *
@@ -46,9 +50,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const [runtimeDir, region, configRegion] = process.argv.slice(2)
+const [runtimeDir, region, configRegion, disabledCsv] = process.argv.slice(2)
 if (runtimeDir === undefined || (region !== 'cn' && region !== 'global')) {
-  process.stderr.write('usage: region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion]\n')
+  process.stderr.write('usage: region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion] [disabledCsv]\n')
   process.exit(2)
 }
 
@@ -62,7 +66,15 @@ process.env.QIALIKE_REGION = region
 const OWN_ROUTE = 'my-own-relay'
 
 writeFileSync(join(home, 'qialike.json'), `${JSON.stringify({
-  ...(configRegion === undefined ? {} : { region: configRegion }),
+  // An empty string is the placeholder the caller passes when it only wants `disabledCsv`;
+  // writing `region: ''` would be a real (if unrecognised) value, so it is dropped here.
+  ...(configRegion === undefined || configRegion === '' ? {} : { region: configRegion }),
+  // WHAT THE USER SWITCHED OFF, written the way the page writes it. A route that is ALSO
+  // withheld by the region must still stay off the list — that overlap is the defect this
+  // argument exists to exercise.
+  ...(disabledCsv === undefined || disabledCsv === ''
+    ? {}
+    : { hidden_providers: disabledCsv.split(',').filter((route) => route.length > 0) }),
   llm: {
     providers: {
       [OWN_ROUTE]: {

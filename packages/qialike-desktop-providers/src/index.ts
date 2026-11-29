@@ -289,6 +289,61 @@ interface TemplateService {
   hideRoutes(routes: readonly string[]): void
   /** The routes currently withdrawn. */
   hiddenRoutes(): readonly string[]
+  /** The merged catalogue as it stands now — user hides applied, region scoping NOT. */
+  list(): readonly { route: string }[]
+  /** The same catalogue with the user's hides applied but *before* region scoping. */
+  unscoped?(): readonly { route: string }[]
+}
+
+/**
+ * The routes the machine's REGION withholds, captured before the user's own hides land.
+ *
+ * WHY A SEPARATE SNAPSHOT. `hiddenRoutes()` is one flat set: the Bee switch, the user's
+ * `hidden_providers`, and `hideRoutes()` calls all pour into it. Region scoping never
+ * does — the CLI applies it inside `templateService.list()` (0.16.1). So once a region
+ * -withheld route is ALSO in `hidden_providers` (a hand edit, or a row switched off before
+ * an upgrade), the two causes become indistinguishable after the fact: the route is absent
+ * from `list()` and from `unscoped()` either way. Measured on a real boot in mainland
+ * mode, a user-disabled domestic route (`alibaba-cn`) and a region-withheld foreign one
+ * (`alibaba`) reported the same four answers for `list`/`unscoped`/`hidden`/`served`.
+ *
+ * THE ORDER IS THE WHOLE MECHANISM. `unscoped()` minus `list()` is exactly the region's
+ * answer — but only while the user's hides have not yet been applied. {@link
+ * captureRegionWithheld} runs before {@link applyPersistedHides}, so at that moment a
+ * foreign route the user also switched off is still present in `unscoped()`: it shows up
+ * as withheld, while the same route on a machine that is offered it does not. That is what
+ * lets the page drop a foreign row **and** keep a domestic one the user turned off as a
+ * grey, re-enableable line.
+ *
+ * CAPTURED ONCE PER SERVICE (`WeakMap`, first wins). A remount re-runs `apply()`, and by
+ * then the hides are in place; recomputing would answer with a half-empty set and silently
+ * stop withholding anything.
+ *
+ * WHY NOT RE-DERIVE THE RULE HERE. The CLI owns the table (endpoint-based, explicit, not
+ * derived from hostnames) and the region value (config key, env var, system language). A
+ * copy would drift the moment a row is added upstream. This reads the CLI's own answer out
+ * of its own two lists instead.
+ */
+const regionWithheld = new WeakMap<object, ReadonlySet<string>>()
+
+/**
+ * Snapshot the region's withheld routes for one service, once.
+ *
+ * MUST be called before {@link applyPersistedHides}. A service from a CLI too old to expose
+ * `unscoped()` yields no snapshot, and the page falls back to treating "not served" as
+ * region — the behaviour before this snapshot existed.
+ *
+ * @param service - the template service to read.
+ */
+function captureRegionWithheld(service: TemplateService): void {
+  if (regionWithheld.has(service)) return
+  const unscoped = service.unscoped?.()
+  if (unscoped === undefined) return
+  const listed = new Set(service.list().map((template) => template.route))
+  regionWithheld.set(
+    service,
+    new Set(unscoped.map((template) => template.route).filter((route) => !listed.has(route))),
+  )
 }
 
 /** Read the template service, when the provider row has provided it. */
@@ -363,6 +418,8 @@ function stillWithheldMessage(scope: Context, route: string): string {
 function applyPersistedHides(ctx: Context): void {
   const service = templateServiceOf(ctx)
   if (service === undefined) return
+  // BEFORE the hides below, and that ordering is load-bearing — see `regionWithheld`.
+  captureRegionWithheld(service)
   const current = new Set(service.hiddenRoutes())
   const missing = hiddenRoutes().filter((route) => !current.has(route))
   if (missing.length > 0) service.hideRoutes(missing)
@@ -519,10 +576,22 @@ async function describeProviders(ctx: Context): Promise<{
     const groupOff = group !== undefined && disabledGroups.has(group.key)
     const served = registered?.has(route) ?? true
     const userOff = live.has(route)
-    // Ordered by what the user can do about it: their own switch first (undone right here), then the
-    // group's (the file's section key), then the region — which this application cannot change, so
-    // such a row is not offered rather than shown disabled.
-    const offReason: ProviderRouteState['offReason'] = userOff ? 'user' : groupOff ? 'group' : served ? undefined : 'region'
+    // THE REGION'S ANSWER OUTRANKS THE USER'S SWITCH, and that is the fix for a real defect:
+    // `hidden_providers` can name a route the region withholds (a hand edit, or one switched off
+    // before an upgrade), and with the switch checked first such a row was reported as "you turned
+    // this off" — kept as a grey line the user could re-enable, while the adapter refuses to serve
+    // it in this region whatever the page says. Foreign rows then stayed visible on a mainland
+    // machine, which is the one thing this scoping exists to prevent.
+    //
+    // ORDERED REGION FIRST, THEN THE USER'S SWITCH, THEN THE GROUP. A withheld route cannot be
+    // enabled from here at all, so offering it — greyed or not — promises something the model layer
+    // will not honour. A route the user merely switched off, on a machine that would serve it, keeps
+    // its grey row and its toggle; that distinction is what `regionWithheld` is for.
+    const withheld =
+      service !== undefined && (regionWithheld.get(service)?.has(route) ?? false)
+    const offReason: ProviderRouteState['offReason'] = withheld
+      ? 'region'
+      : userOff ? 'user' : groupOff ? 'group' : served ? undefined : 'region'
     if (offReason === 'region') return
     routes.push({
       route,
@@ -858,12 +927,47 @@ async function mutate(ctx: Context, body: Record<string, unknown>, scope: () => 
 
   if (op === 'remove' || op === 'reset') {
     const route = typeof body.route === 'string' ? body.route : ''
+    // THE REFERENCE HAS TO BE RESOLVED BEFORE THE PROFILE GOES. `reset` deletes the override but
+    // the route survives, so its credential still has a reader; `remove` deletes the profile and
+    // the route with it, and only the credential would be left behind.
+    const ref = keyRefOf(route, providers[route] ?? effectiveProfile(route, providers, ALL_TEMPLATES))
     delete providers[route]
     if (op === 'remove') hidden.delete(route)
     // `reset` on the builtin route drops the override but keeps the route, which
     // is the only way back to the shipped profile without editing the file.
     if (!persist()) return { ok: false, message: `could not write ${configPath()}` }
-    return { ok: true, remounted: await remountProviderRow(ctx) }
+    // REMOVING A PROVIDER REMOVES ITS KEY. Leaving it behind is the failure that hides: the row
+    // disappears, so the page looks like the provider is gone, while `~/.dsh/.credentials.yaml`
+    // still holds a usable key. Re-adding the same route then reports `keyConfigured: true` and
+    // silently reuses that key — so a user who removed the provider in order to switch accounts,
+    // or because the key was revoked, gets the old one back with no sign of it. The CLI's own
+    // `removeKey` calls `credentials.unset` for the same reason.
+    //
+    // ONLY ON `remove`, AND THAT ASYMMETRY IS DELIBERATE. `reset` restores a shipped template's
+    // profile; the user has not said the provider is gone, and dropping their key would make
+    // "reset" quietly destructive.
+    let envKey = false
+    if (op === 'remove') {
+      // AN ENVIRONMENT KEY CANNOT BE UNSET HERE, and pretending otherwise would be a lie the page
+      // cannot detect: the store rejects a write whose reference a read-only env source shadows.
+      // The CLI reports the same case as `envKey` rather than failing, so this does too.
+      envKey = (process.env[ref] ?? '').trim().length > 0
+      const credentials = ctx.get('credentials') as { unset?: (ref: unknown) => Promise<void> } | undefined
+      if (credentials?.unset !== undefined) {
+        try {
+          await credentials.unset(credentialRef(ref))
+        } catch (error) {
+          // The profile is already gone, so the removal itself stands; say the key did not go,
+          // because that is the part a user cannot see.
+          return {
+            ok: true,
+            remounted: await remountProviderRow(ctx),
+            message: `${route} was removed, but its stored key could not be deleted (${error instanceof Error ? error.message : String(error)})`,
+          }
+        }
+      }
+    }
+    return { ok: true, remounted: await remountProviderRow(ctx), ...(envKey ? { envKey } : {}) }
   }
 
   if (op === 'setEnabled') {

@@ -220,6 +220,19 @@ describe.skipIf(!assembled)('the providers settings API', () => {
     expect(report.remove.goneFromDisk).toBe(true)
     expect(report.remove.routeNoLongerHidden).toBe(true)
   }, 300_000)
+
+  it('takes the provider key with it, so re-adding asks for one', async () => {
+    // THE FAILURE THIS GUARDS IS INVISIBLE ON THE PAGE. Removing a provider dropped its profile
+    // but left the key in `.credentials.yaml`, so the row vanished — looking correct — while a
+    // usable secret stayed on disk. Re-adding the same route then reported `keyConfigured: true`
+    // and reused that key, which is exactly wrong for the two reasons a user removes a provider:
+    // switching accounts, or a revoked key.
+    const { report } = await probe()
+    // The setup itself has to hold, or the other two assertions prove nothing.
+    expect(report.remove.keyWasStored).toBe(true)
+    expect(report.remove.keyGoneAfterRemove).toBe(true)
+    expect(report.remove.keyStillGoneAfterReAdd).toBe(true)
+  }, 300_000)
 })
 
 describe.skipIf(!assembled)('the client half reaches the browser', () => {

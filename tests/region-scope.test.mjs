@@ -53,13 +53,16 @@ const assembled = existsSync(join(RUNTIME_DIR, 'desktop-runtime.json'))
  * @returns the probe's report.
  */
 const boots = new Map()
-function boot(region, configRegion) {
-  const key = `${region}/${configRegion ?? '-'}`
+function boot(region, configRegion, disabledCsv) {
+  const key = `${region}/${configRegion ?? '-'}/${disabledCsv ?? '-'}`
   const pending = boots.get(key)
   if (pending !== undefined) return pending
   const started = new Promise((resolve, reject) => {
     const args = [PROBE, RUNTIME_DIR, region]
-    if (configRegion !== undefined) args.push(configRegion)
+    // The probe's arguments are positional, so asking for a `disabledCsv` forces the region
+    // slot to exist; an empty string is its documented "no config region" placeholder.
+    if (configRegion !== undefined || disabledCsv !== undefined) args.push(configRegion ?? '')
+    if (disabledCsv !== undefined) args.push(disabledCsv)
     const child = spawn(process.execPath, args, { cwd: RUNTIME_DIR, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
@@ -133,6 +136,30 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
     expect(page.userOff).toEqual(['qialike-bee', 'qialike-bee-cn'])
     expect(page.total).toBe(report.registered.length + page.userOff.length)
     expect(page.absent).toEqual([])
+  }, 300_000)
+
+  it('keeps a region-withheld route off the list even when the user also switched it off', async () => {
+    // THE OVERLAP THAT USED TO LEAK. `hidden_providers` is one flat set from this side, and a
+    // withheld route that is also named there used to be reported as "you turned this off" — so
+    // it stayed on the page as a grey, re-enableable row while the adapter refused to serve it.
+    // A mainland user therefore saw `openai`, `moonshotai` and every foreign aggregator they had
+    // switched off before upgrading, which is precisely what the region scope exists to stop.
+    //
+    // The two causes are indistinguishable from the withdrawal sets alone: measured on a real
+    // boot, a user-disabled domestic route and a region-withheld foreign one answer `list`,
+    // `unscoped`, `hidden` and `served` identically. The page therefore reads the region's own
+    // answer, snapshotted from `unscoped() - list()` BEFORE the user's hides are applied.
+    const report = await boot('cn', undefined, 'openai,anthropic,alibaba-cn')
+    const page = report.page
+    // Withheld by the region AND named in `hidden_providers`: gone either way.
+    expect(page.disabled).not.toContain('openai')
+    expect(page.disabled).not.toContain('anthropic')
+    expect(page.enabled).not.toContain('openai')
+    expect(page.enabled).not.toContain('anthropic')
+    // Merely switched off by the user, on a machine that WOULD serve it: still listed, still
+    // switchable. That is the half a blunter "drop everything unserved" rule would break.
+    expect(page.disabled).toContain('alibaba-cn')
+    expect(page.total).toBe(page.enabled.length + page.disabled.length)
   }, 300_000)
 
   it('keeps a hand-configured route in both regions, which is the rule that protects a working setup', async () => {
