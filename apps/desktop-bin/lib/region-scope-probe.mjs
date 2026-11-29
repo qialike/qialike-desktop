@@ -30,9 +30,13 @@
  * declares, with its own endpoint. It must survive BOTH regions — that is the whole
  * point of the rule, and it is invisible to every static check.
  *
- * Usage: `node region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion] [disabledCsv]`
+ * Usage: `node region-scope-probe.mjs <runtimeDir> <cn|global|auto> [configRegion] [disabledCsv]`
  *
- *   · `<cn|global>`     `QIALIKE_REGION` for the boot;
+ *   · `<cn|global|auto>`  `QIALIKE_REGION` for the boot — or `auto` to leave it UNSET, which
+ *                       is how every real launch decides: the system language does it, and the
+ *                       caller controls that through `LANG` / `LC_ALL` / `LANGUAGE` on the
+ *                       child's environment. A probe that only ever passes a value in cannot
+ *                       tell whether the locale path works;
  *   · `[configRegion]`  when given, also written to `qialike.json` as `region` — the
  *                       durable override, which outranks the environment;
  *   · `[disabledCsv]`   comma-separated routes written to `hidden_providers`, i.e. what the
@@ -51,8 +55,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const [runtimeDir, region, configRegion, disabledCsv] = process.argv.slice(2)
-if (runtimeDir === undefined || (region !== 'cn' && region !== 'global')) {
-  process.stderr.write('usage: region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion] [disabledCsv]\n')
+if (runtimeDir === undefined || (region !== 'cn' && region !== 'global' && region !== 'auto')) {
+  process.stderr.write('usage: region-scope-probe.mjs <runtimeDir> <cn|global|auto> [configRegion] [disabledCsv]\n')
   process.exit(2)
 }
 
@@ -60,7 +64,15 @@ const home = mkdtempSync(join(tmpdir(), 'qialike-region-'))
 process.env.DSH_HOME = home
 // Set BEFORE the profile mounts: the CLI's `region()` is memoised on first use, which
 // is exactly what a real launch does.
-process.env.QIALIKE_REGION = region
+//
+// `auto` MEANS "NO OVERRIDE" and is the only mode that exercises the system-language rule
+// itself. The other two pass a value in, so a suite built on them alone can be green while
+// the locale path — the one every real launch takes — is broken. The variable is DELETED
+// rather than left alone because the suite inherits the runner's environment: a developer
+// whose shell exports QIALIKE_REGION would otherwise turn the locale case into a repeat of
+// the override case without saying so.
+if (region === 'auto') delete process.env.QIALIKE_REGION
+else process.env.QIALIKE_REGION = region
 
 /** A route no shipped template declares: the user's own endpoint, so rule ④ applies. */
 const OWN_ROUTE = 'my-own-relay'

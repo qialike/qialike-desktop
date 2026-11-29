@@ -53,8 +53,8 @@ const assembled = existsSync(join(RUNTIME_DIR, 'desktop-runtime.json'))
  * @returns the probe's report.
  */
 const boots = new Map()
-function boot(region, configRegion, disabledCsv) {
-  const key = `${region}/${configRegion ?? '-'}/${disabledCsv ?? '-'}`
+function boot(region, configRegion, disabledCsv, env) {
+  const key = `${region}/${configRegion ?? '-'}/${disabledCsv ?? '-'}/${env?.LANG ?? '-'}`
   const pending = boots.get(key)
   if (pending !== undefined) return pending
   const started = new Promise((resolve, reject) => {
@@ -63,7 +63,15 @@ function boot(region, configRegion, disabledCsv) {
     // slot to exist; an empty string is its documented "no config region" placeholder.
     if (configRegion !== undefined || disabledCsv !== undefined) args.push(configRegion ?? '')
     if (disabledCsv !== undefined) args.push(disabledCsv)
-    const child = spawn(process.execPath, args, { cwd: RUNTIME_DIR, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, args, {
+      cwd: RUNTIME_DIR,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // A locale boot has to CONTROL the variables the rule reads, and a POSIX locale
+      // outranks `LANGUAGE` — so the caller passes a COMPLETE environment with the others
+      // removed, rather than a delta over the developer's shell. That is what makes a
+      // Chinese laptop and an English CI box agree about what this case means.
+      ...(env === undefined ? {} : { env }),
+    })
     let out = ''
     let err = ''
     child.stdout.setEncoding('utf8')
@@ -188,5 +196,61 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
     const unscoped = await boot('cn', 'global')
     expect(unscoped.registered).toContain('openai')
     expect(unscoped.hidden).toEqual(['qialike-bee', 'qialike-bee-cn'])
+  }, 300_000)
+
+  /**
+   * Boot with `QIALIKE_REGION` unset, letting the SYSTEM LANGUAGE decide.
+   *
+   * `language` is the value the CLI reads as an interface language. The three variables it
+   * consults before `Intl` are cleared so exactly one of them is in play, which is what makes
+   * the case mean the same thing on a Chinese laptop and an English CI box.
+   *
+   * @param locale - a POSIX locale, e.g. `zh_CN.UTF-8`.
+   * @returns the probe's report.
+   */
+  const bootLocale = (locale) => {
+    const env = { ...process.env, LANG: locale }
+    delete env.LC_ALL
+    delete env.LC_MESSAGES
+    delete env.LANGUAGE
+    delete env.QIALIKE_REGION
+    return boot('auto', undefined, undefined, env)
+  }
+
+  it('decides from the system language when nothing overrides it', async () => {
+    // THE PATH EVERY REAL LAUNCH TAKES. Every other case in this suite — and every other
+    // provider suite — passes `QIALIKE_REGION` in, so all of them would stay green if the
+    // locale rule stopped reaching the catalogue. This is the only assertion that the
+    // desktop actually inherits it: the Host is spawned with the shell's environment, and
+    // the CLI reads `LANG` out of it.
+    //
+    // Measured on this machine against the packaged runtime, not inferred: a Simplified
+    // Chinese locale yields 18 routes and no foreign endpoint on the page, the same
+    // catalogue `QIALIKE_REGION=cn` produces — which is the comparison made below, because
+    // it pins the equivalence rather than a count that a CLI bump would move.
+    const [locale, cn] = await Promise.all([bootLocale('zh_CN.UTF-8'), boot('cn')])
+    expect(locale.requested.env).toBe('auto')
+    expect(locale.registered).toEqual(cn.registered)
+    expect(locale.registered).not.toContain('openai')
+    expect(locale.registered).not.toContain('qiniu-ai')
+    // And the page agrees, which is the half this application owns: a Chinese system must not
+    // be shown forty providers its model layer refuses.
+    expect(locale.page.enabled.sort()).toEqual(cn.page.enabled.sort())
+    expect(locale.page.disabled).not.toContain('openai')
+  }, 300_000)
+
+  it('reads Traditional Chinese and English as elsewhere, which keeps every model', async () => {
+    // The user's own line: 简体中文才算国内，繁体中文不算，可以使用所有模型. Pinned from the
+    // locale side too, because `zh_TW` reaching the mainland branch would take the whole
+    // catalogue away from a reader who was promised it.
+    const [tw, en, global] = await Promise.all([
+      bootLocale('zh_TW.UTF-8'),
+      bootLocale('en_US.UTF-8'),
+      boot('global'),
+    ])
+    for (const [name, report] of [['zh_TW', tw], ['en_US', en]]) {
+      expect(report.registered, `${name} should keep the whole catalogue`).toEqual(global.registered)
+      expect(report.registered, `${name} should keep openai`).toContain('openai')
+    }
   }, 300_000)
 })
