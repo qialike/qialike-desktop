@@ -1,7 +1,7 @@
 {
   "name": "@qialike/desktop",
   "description": "The qialike desktop application: the deepseek-harness browser surface in an Electron window",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "license": "MIT",
   "type": "module",
