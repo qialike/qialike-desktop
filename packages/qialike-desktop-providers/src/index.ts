@@ -58,7 +58,6 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { credentialOwners, reportsKeyConfigured } from './credential-ownership.js'
 import { readActiveModel, type ActiveSelection, type StaticCatalogue } from './active-model.js'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { AZURE_TEMPLATES } from '@qialike/qialike-app/azure'
 import { CHINA_GATEWAY_TEMPLATES } from '@qialike/qialike-app/china-gateways'
 import { FOREIGN_GATEWAY_TEMPLATES } from '@qialike/qialike-app/foreign-gateways'
 import { OPENCODE_TEMPLATES } from '@qialike/qialike-app/opencode'
@@ -95,11 +94,18 @@ export const ACTIVE_MODEL_PATH = '/api/qialike/active-model'
 const PROVIDER_ROW_ID = 'qialike-llm'
 
 /**
- * The four loadable gateway groups, as `{ config key, route ids }`.
+ * The three loadable gateway groups, as `{ config key, route ids }`.
  *
  * Derived from each group's own exported template list rather than restated here,
- * so a group that gains a route — or a fifth group — is not something this table
- * can silently disagree with.
+ * so a group that gains a route — or loses one — is not something this table can
+ * silently disagree with.
+ *
+ * THERE WERE FOUR UNTIL CLI 0.16.1. The `azure` group is gone, together with its
+ * plugin and its `./azure` subpath export: its single row had no built-in endpoint
+ * (`baseURL` was empty, the user typed one), so its hosting could not be verified,
+ * and the CLI deleted it rather than keep guessing — along with `google-vertex`,
+ * `databricks`, `snowflake-cortex` and `cloudflare-ai-gateway`. A deployment like
+ * that is now a custom provider, which no region rule touches.
  *
  * The config key is the CLI's `PluginSectionKey`, which is what its
  * `readSection()` call in each group's `apply()` reads. Those keys are NOT the
@@ -110,26 +116,74 @@ const GATEWAY_GROUPS: readonly { key: string, routes: readonly string[] }[] = [
   { key: 'opencode', routes: OPENCODE_TEMPLATES.map((template) => template.route) },
   { key: 'china_gateways', routes: CHINA_GATEWAY_TEMPLATES.map((template) => template.route) },
   { key: 'foreign_gateways', routes: FOREIGN_GATEWAY_TEMPLATES.map((template) => template.route) },
-  { key: 'azure', routes: AZURE_TEMPLATES.map((template) => template.route) },
 ]
 
 /**
- * Every template the profile can serve: the core catalogue plus all four groups.
+ * Every template the profile can serve: the core catalogue plus all three groups.
  *
  * The page has to walk this rather than `PROVIDER_TEMPLATES` alone. The group
  * routes are registered in the adapter by their own plugins, so they appear in
  * `llm.listProviders()` — but they are not in the core list, and a page built
- * from the core list alone therefore shows 45 providers while the model layer
- * serves 62. The seventeen in between would be selectable in the chat composer
- * and absent from the settings page.
+ * from the core list alone therefore lists 44 template rows against the 58 routes
+ * the model layer serves. The fifteen group routes, and the builtin, would be
+ * selectable in the chat composer and absent from the settings page.
+ *
+ * 58 IS THE MOUNTED TOTAL, NOT THE TABLE TOTAL (CLI 0.16.1): 44 core templates,
+ * minus the two Bee rows their own switch withdraws, plus the builtin route, plus
+ * the fifteen group routes. On a mainland machine the region rule then withholds
+ * every route whose endpoint is not hosted there, so the same page shows far fewer
+ * — the arithmetic lives in the CLI's `region.ts`, and this package does not repeat
+ * it. See the note on the region rule directly below.
  */
 const ALL_TEMPLATES: readonly TuiProviderTemplate[] = [
   ...PROVIDER_TEMPLATES,
   ...OPENCODE_TEMPLATES,
   ...CHINA_GATEWAY_TEMPLATES,
   ...FOREIGN_GATEWAY_TEMPLATES,
-  ...AZURE_TEMPLATES,
 ]
+
+/*
+ * THE REGION RULE ARRIVES WITH THE CLI, AND IS NOT REPEATED HERE (CLI 0.16.1).
+ *
+ * A mainland machine — decided by the SYSTEM LANGUAGE being Simplified Chinese, so
+ * `zh_TW` / `zh_HK` / `zh-Hant` count as elsewhere — sees only providers whose
+ * endpoint is hosted in the mainland; everywhere else sees all of them. A provider
+ * whose own catalogue resells foreign models is withheld WHOLE, and a route the
+ * user wrote by hand in `qialike.json` is never withheld. The two overrides are
+ * `QIALIKE_REGION` (one run) and `region` in `qialike.json` (every run, and it wins).
+ *
+ * WHY NOTHING IN THIS FILE IMPLEMENTS THAT. `qialike-llm` mounts the CLI's own
+ * provider plugin, so the decision is made once, by the CLI. A second implementation
+ * here would be a second answer: the page would offer a route the adapter refuses, or
+ * hide one it serves.
+ *
+ * BUT IT IS NOT IN `hiddenRoutes()`, WHICH IS THE TRAP THIS FILE FELL INTO FIRST. The
+ * CLI applies the region inside its own `templateService.list()` — `hiddenRoutes()`
+ * keeps reporting only what was withdrawn by a switch (Bee, a gateway group, this
+ * API's own disables). So a page that asked the withdrawal set measured NOTHING about
+ * the region: on a mainland machine it listed every foreign endpoint as enabled while
+ * the model layer served 18 of 58 routes, and "Add provider" would have let a user key
+ * a route that can never answer. Measured on a real boot, both regions, in
+ * `tests/region-scope.test.mjs`.
+ *
+ * WHAT THIS MODULE DOES INSTEAD. `enabled` is derived from the ADAPTER's route set —
+ * the only authority on what can answer — AND-ed with the withdrawal set, which is
+ * what carries an enable/disable immediately, before the remount catches up. Every
+ * "did this actually work?" check (`save`, `setEnabled`) now asks the adapter too, and
+ * a route that stays unserved is reported as such: naming the region and its two
+ * overrides when the withdrawal set says nothing about it, and naming the switch
+ * otherwise.
+ *
+ * A ROW THIS MACHINE IS NOT OFFERED IS NOT LISTED — the same answer the CLI's `/models` gives,
+ * and for the same reason: a page that shows it must either imply the user can turn it on (they
+ * cannot) or explain a policy they cannot change from here. So `describeProviders` drops such a
+ * row instead of tagging it. `modelCount` for the rows that remain is the route's DECLARED count
+ * (`qialike.json`/template), which is what the page says — see the client's wording.
+ *
+ * THE ENABLE PATH STILL EXPLAINS THE REGION. A caller can reach `setEnabled` for a withheld route
+ * anyway (a stale page, a script), and answering `{ ok: true }` there would be a success that
+ * never happened — so `stillWithheldMessage` names the region and both overrides.
+ */
 
 /** The group a route belongs to, when it belongs to one. */
 function groupOf(route: string): { key: string, routes: readonly string[] } | undefined {
@@ -246,6 +300,51 @@ function templateServiceOf(ctx: Context): TemplateService | undefined {
 }
 
 /**
+ * The routes the live adapter serves, or `undefined` when no adapter is reachable.
+ *
+ * THE AUTHORITY ON "ENABLED", WHICH IS NOT THE SAME QUESTION AS "NOT HIDDEN". A route leaves this set
+ * for four different reasons — the user switched it off, its gateway group is switched off, the region
+ * rule withholds it, or the row failed to activate — and only the first two are visible anywhere else.
+ * Returning `undefined` rather than an empty set keeps "no adapter" distinguishable from "serves
+ * nothing": a composition without an LLM service must not report every provider as disabled.
+ *
+ * @param llm - the LLM service, when the context has one.
+ * @returns the served route ids, or `undefined` when the registry cannot be read.
+ */
+function adapterRoutes(llm: { listProviders?: () => { id: string }[] } | undefined): Set<string> | undefined {
+  if (typeof llm?.listProviders !== 'function') return undefined
+  try {
+    return new Set(llm.listProviders().map((provider) => provider.id))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Why a route the user just enabled is still not served, in the words of whoever decides.
+ *
+ * TWO REASONS SURVIVE AN ENABLE, and they need different remedies, so guessing would be worse than
+ * saying both. `hiddenRoutes()` still naming the route means the remount did not take (or a group
+ * re-applied itself); not naming it means the CLI's region rule withheld the route, which no switch in
+ * this file can undo.
+ *
+ * @param scope - a context read after the remount.
+ * @param route - the route that did not come back.
+ * @returns a message naming both possibilities.
+ */
+function stillWithheldMessage(scope: Context, route: string): string {
+  const service = templateServiceOf(scope)
+  const inHiddenSet = service?.hiddenRoutes().includes(route) ?? false
+  if (inHiddenSet) {
+    return `the route stayed disabled after the reload: ${route} is still in the withdrawn set `
+      + '(its gateway group may be switched off, or the provider row could not be restarted)'
+  }
+  return `${route} is still not served by the model layer, and no switch here can change that: this `
+    + "machine's region withholds every provider whose endpoint is not hosted there. Override it with "
+    + '`region` in ' + `${configPath()} or the QIALIKE_REGION environment variable (cn | global).`
+}
+
+/**
  * Withdraw every route the configuration file lists as disabled.
  *
  * WHY THIS EXISTS SEPARATELY FROM THE FILE. `hidden_providers` in `qialike.json`
@@ -302,6 +401,15 @@ interface ProviderRouteState {
   api: string
   baseURL: string
   apiKeyEnv: string | undefined
+  /**
+   * How many models the route's own profile DECLARES (`qialike.json`, else its template).
+   *
+   * NOT "how many this machine may call": the CLI filters the served list at the model level, for
+   * a region and per route, and re-deriving that here would be the second implementation this
+   * module refuses. Measured against the adapter for every enabled route: cn 216 = 216 over 18
+   * routes, global 1972 = 1972 over 58, zero differences — so the number is right today, and the
+   * page says what it is rather than implying the stronger claim.
+   */
   modelCount: number
   source: 'builtin' | 'configured' | 'template' | 'unlisted'
   enabled: boolean
@@ -315,6 +423,20 @@ interface ProviderRouteState {
   groupDisabled: boolean
   registered: boolean
   keyConfigured: boolean
+  /**
+   * Why a LISTED row is not being served, when it is not — and nothing when it is.
+   *
+   * THE THIRD REASON NEVER REACHES A ROW. `region` is computed in `describeProviders` and then
+   * used to DROP the row, because the CLI's `/models` does not offer it either and the two
+   * products must answer "what can I configure?" the same way. It stays in the type as the value
+   * that decides the omission, which is where the reasoning lives:
+   *
+   *   · `user` — this page's own switch (or a plugin unloaded elsewhere), undone right here;
+   *   · `group` — its gateway group's `enabled: false` in `qialike.json`; a toggle here would do
+   *     nothing, so the tag names the file key instead;
+   *   · `region` — the CLI's region rule. Not a switch at all, and not changeable from here.
+   */
+  offReason: 'user' | 'group' | 'region' | undefined
 }
 
 /** Query credentials for a set of references, tolerating an absent service. */
@@ -363,21 +485,45 @@ async function describeProviders(ctx: Context): Promise<{
   const configured = configuredProfiles(config)
   const hidden = new Set(hiddenRoutes(config))
   const llm = ctx.get('llm') as { listProviders?: () => { id: string }[] } | undefined
-  const registered = new Set((llm?.listProviders?.() ?? []).map((provider) => provider.id))
+  const registered = adapterRoutes(llm)
   // The live withdrawal set is authoritative when it is reachable; the file is
   // what the next boot will read. They agree except in the window between a write
   // and the remount that applies it.
   const service = templateServiceOf(ctx)
   const live = service === undefined ? hidden : new Set(service.hiddenRoutes())
+  // ENABLED MEANS THE MODEL LAYER SERVES IT, NOT MERELY THAT NOBODY WROTE IT DOWN AS OFF.
+  // The two stopped being the same thing in CLI 0.16.1: the region rule is applied inside the
+  // CLI's own `templateService.list()` and never lands in `hiddenRoutes()`, so a foreign endpoint
+  // on a mainland machine is absent from the adapter while every withdrawal set says nothing about
+  // it. A page built from the sets alone therefore offered routes the model layer refuses — the
+  // exact disagreement this module exists to prevent — and "Add provider" would have let a user
+  // key a route that can never answer. The adapter is the only authority on what it serves.
+  const adapterKnown = registered !== undefined
   const disabledGroups = new Set(GATEWAY_GROUPS.filter((group) => groupDisabled(config, group.key)).map((group) => group.key))
 
   const routes: ProviderRouteState[] = []
   const seen = new Set<string>()
+  /**
+   * Add one row, unless this machine is not offered the route at all.
+   *
+   * THE SKIP IS THE POINT, and it mirrors the CLI's `/models`: a route the region withholds is
+   * absent there, so listing it here — however it is tagged — is a catalogue the user cannot act
+   * on. It also keeps the two products' answers to "what can I configure?" identical, which is the
+   * whole reason this page delegates the decision.
+   */
   const add = (route: string, source: ProviderRouteState['source']): void => {
     if (seen.has(route)) return
     seen.add(route)
     const profile = effectiveProfile(route, configured, ALL_TEMPLATES)
     const group = groupOf(route)
+    const groupOff = group !== undefined && disabledGroups.has(group.key)
+    const served = registered?.has(route) ?? true
+    const userOff = live.has(route)
+    // Ordered by what the user can do about it: their own switch first (undone right here), then the
+    // group's (the file's section key), then the region — which this application cannot change, so
+    // such a row is not offered rather than shown disabled.
+    const offReason: ProviderRouteState['offReason'] = userOff ? 'user' : groupOff ? 'group' : served ? undefined : 'region'
+    if (offReason === 'region') return
     routes.push({
       route,
       displayName: profile?.displayName ?? route,
@@ -386,11 +532,15 @@ async function describeProviders(ctx: Context): Promise<{
       apiKeyEnv: profileKeyRef(route, profile),
       modelCount: profile?.models?.length ?? 0,
       source,
-      enabled: !live.has(route),
+      // Both conditions, because they answer different questions: `live` carries the user's own
+      // switch immediately (the adapter lags until the remount), `registered` carries everything the
+      // model layer does not serve — a group switch, a region withholding, a failed activation.
+      enabled: !userOff && served,
       group: group?.key,
-      groupDisabled: group === undefined ? false : disabledGroups.has(group.key),
-      registered: registered.has(route),
+      groupDisabled: groupOff,
+      registered: served,
       keyConfigured: false,
+      offReason,
     })
   }
   add(DEEPSEEK_OFFICIAL_ROUTE, 'builtin')
@@ -399,7 +549,7 @@ async function describeProviders(ctx: Context): Promise<{
   // Anything the adapter serves that no list above names — a route a user overlay
   // declared, say. Listed rather than dropped: a provider the model layer offers
   // and the page does not show is a provider the user cannot turn off.
-  for (const route of registered) add(route, 'unlisted')
+  for (const route of registered ?? []) add(route, 'unlisted')
 
   const refs = [...new Set(routes.flatMap((row) => row.apiKeyEnv === undefined ? [] : [row.apiKeyEnv]))]
   const states = await keyStates(ctx, refs)
@@ -692,7 +842,18 @@ async function mutate(ctx: Context, body: Record<string, unknown>, scope: () => 
     // after an explicit save would make the save look like it did nothing.
     hidden.delete(route)
     if (!persist()) return { ok: false, message: `could not write ${configPath()}` }
-    return { ok: true, remounted: await remountProviderRow(ctx) }
+    const remounted = await remountProviderRow(ctx)
+    // VERIFIED, FOR THE REASON `setEnabled` VERIFIES — AND THIS ONE WAS LEARNED THE HARD WAY.
+    // Clearing this row's own flag is not the only thing that can withdraw a route: a gateway
+    // group's switch re-applies itself on every remount, and from CLI 0.16.1 the region rule
+    // withholds every route whose endpoint is not hosted where this machine is. Both would have
+    // this branch report "saved" for a route the model layer does not serve, and the page's only
+    // evidence would be the row still reading "disabled" after a reload it never asked for.
+    const served = adapterRoutes(scope().get('llm') as { listProviders?: () => { id: string }[] } | undefined)
+    if (served !== undefined && !served.has(route)) {
+      return { ok: false, remounted, message: `${route} was written to ${configPath()}, but ${stillWithheldMessage(scope(), route)}` }
+    }
+    return { ok: true, remounted }
   }
 
   if (op === 'remove' || op === 'reset') {
@@ -734,9 +895,9 @@ async function mutate(ctx: Context, body: Record<string, unknown>, scope: () => 
       // Verify rather than assume. The remount is best-effort (it needs a Loader),
       // and a route can stay withdrawn for a reason this module did not foresee;
       // either way the page must not report an enable that did not happen.
-      const after = templateServiceOf(scope())
-      if (after !== undefined && after.hiddenRoutes().includes(route)) {
-        return { ok: false, message: `the route stayed disabled after the reload${remounted ? '' : ' (the provider row could not be restarted)'}` }
+      const served = adapterRoutes(scope().get('llm') as { listProviders?: () => { id: string }[] } | undefined)
+      if (served !== undefined && !served.has(route)) {
+        return { ok: false, message: `${stillWithheldMessage(scope(), route)}${remounted ? '' : ' (the provider row could not be restarted)'}` }
       }
       return { ok: true, remounted }
     }

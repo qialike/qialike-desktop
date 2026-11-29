@@ -479,6 +479,75 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  *     which is TUI-side handling but arrives through `llm.js` — the one provider module that differs
  *     from 0.15.0, by 14 lines, all of them that change. The other six are byte-identical, so the
  *     catalogue, limits and effort tables this application displays do not move.
+ *
+ * 0.16.1 SCOPES THE CATALOGUE BY REGION — AND, UNLIKE EVERY BUMP ABOVE, IT DELETED A SUBPATH THIS BUILD
+ * IMPORTS. Both halves belong here, because the second is why the pin needed source changes after all.
+ *
+ * THE FEATURE IS INHERITED, WHICH IS THE DESIGN WORKING. A mainland machine — decided by the SYSTEM
+ * LANGUAGE being Simplified Chinese, so `zh_TW` / `zh_HK` / `zh-MO` / `zh-Hant` are NOT mainland — is
+ * offered only providers whose endpoint is hosted there; anywhere else gets the whole catalogue. Three
+ * further rules narrow it: the ENDPOINT decides rather than the company or the TLD (Kimi's mainland
+ * endpoint is `api.kimi.com` and its overseas one `api.kimi.ai`, the opposite of what a `.com` heuristic
+ * assumes); a provider whose own catalogue resells foreign models is withheld WHOLE, wherever it lives;
+ * and a route the user wrote by hand in `qialike.json` is never withheld. Two overrides exist because a
+ * guess from a system locale will be wrong for someone — `QIALIKE_REGION=cn|global` for one run, and
+ * `region` in the global config file for every run, which wins.
+ *
+ * None of the RULE is implemented here. This application mounts `@qialike/qialike-app/llm` rather than
+ * copying its tables, so the decision arrives with the version pin.
+ *
+ * WHAT DID NOT COME FREE IS KNOWING ABOUT IT, and the first attempt got that wrong in the one place it
+ * mattered. The settings page asked `tuiLlmTemplates.hiddenRoutes()` — the set the Bee switch and this
+ * API's own disables populate — and assumed the region would be in there too. IT IS NOT: the CLI applies
+ * the region inside its own `templateService.list()`, so on a mainland machine the adapter served 18
+ * routes while every withdrawal set was empty, the page listed all 58 as enabled, and "Add provider"
+ * would let a user key a route that can never answer. Measured on a real boot in both regions.
+ *
+ * So `enabled` is now derived from the ADAPTER's route set — the only authority on what can answer —
+ * AND-ed with the withdrawal set, which is what carries an enable/disable before the remount catches up.
+ * A route withheld by the region is then DROPPED from the page rather than shown disabled, which is
+ * what the CLI's `/models` does: a greyed-out row would either imply the user can turn it on or invite
+ * them to read a policy they cannot act on. The rows that stay can be off only for a reason they can
+ * act on — their own switch, or a gateway group's — and the row says which.
+ *
+ * `modelCount` per row stays the route's DECLARED count, and the page says "models declared" rather
+ * than implying the stronger claim, because the served list is filtered by the CLI at the model level
+ * and re-deriving that here would be the second implementation this file exists to avoid. Measured:
+ * identical to the adapter for every enabled route in both regions (cn 216/216 over 18 routes, global
+ * 1972/1972 over 58), so the number is right today and the wording is what keeps it honest.
+ *
+ * `tests/region-scope.test.mjs` measures both regions and both overrides; every other provider suite
+ * pins `QIALIKE_REGION=global`, because `catalogueExpectation()` derives a region-free total and a
+ * scoped registry cannot honestly be compared against it.
+ *
+ * WHAT THE PIN COST. 0.16.1 deleted five provider rows that shipped no endpoint — `azure`,
+ * `google-vertex`, `databricks`, `snowflake-cortex`, `cloudflare-ai-gateway` — because the region rule
+ * cannot classify a host nobody declared, and the CLI removed them rather than guess. Four of the five
+ * are data. `azure` was a whole PLUGIN with its own subpath, and this build mounted it: a `qialike-azure`
+ * row in `cordis.patch.yml` and an `AZURE_TEMPLATES` import in the providers package. `./azure` is gone
+ * from the package's `exports`, so both failed with `ERR_PACKAGE_PATH_NOT_EXPORTED` — measured on a
+ * staged tree before either was removed.
+ *
+ * THE PART WORTH REMEMBERING IS THAT THREE CHECKS WERE GREEN WHILE THE PRODUCT WAS BROKEN:
+ *   · this file's ambient `declare module '@qialike/qialike-app/azure'` kept `tsc` happy, because a
+ *     declaration for a subpath that no longer exists still type-checks and costs nothing;
+ *   · `catalogueExpectation()` resolved the group tables by FILE PATH (`lib/<name>.js`), which bypasses
+ *     `exports`. The CLI's build does not clean `lib/`, so 0.16.0's `azure.js` was still on disk, still
+ *     exporting the old table — the probe reported a healthy four-group catalogue from a tree whose
+ *     provider row was failing to activate;
+ *   · the assembled `dist/runtime` tree predated the deletion, so its staged manifest still listed
+ *     `./azure` and every boot-based suite passed against it.
+ * Three inspections, one failure mode: none asked the question the Host asks at boot — "does this
+ * specifier resolve through `exports`?". `catalogue-expectation.mjs` now resolves via `createRequire` and
+ * the package specifier, so a subpath the CLI has removed fails there BY NAME. The pin is only correct
+ * after rebuilding from the CLI checkout, which `BUILD_PROBES` already demands and which is what put the
+ * deletion into the runtime tree this time.
+ *
+ * WHAT THIS APPLICATION STILL DOES NOT DO, deliberately: it does not call `resolveRegion()` itself, and
+ * there is no region control on the Models page. A second implementation would be a second answer, and
+ * the two would drift. Recorded as a known divergence instead: the CLI's `/models` does not list a
+ * withheld row at all, while the settings page lists it tagged "disabled" — closing that gap needs the
+ * region decision itself in the browser, which is the duplication just refused.
  */
 export const CLI_VERSION = '0.16.1'
 

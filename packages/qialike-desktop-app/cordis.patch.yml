@@ -161,9 +161,9 @@
     - id: qialike-llm
       name: '@qialike/qialike-desktop-providers/llm'
 
-# ── provider catalogue: the four loadable gateway groups ────────────────────
+# ── provider catalogue: the three loadable gateway groups ───────────────────
 #
-# The remaining 17 routes. The CLI ships these as *loadable sibling plugins* of
+# The remaining 15 routes. The CLI ships these as *loadable sibling plugins* of
 # its model layer — each one registers its templates through the
 # `tuiLlmTemplates` service `qialike-llm` provides, and each reads its own
 # switch from `qialike.json`:
@@ -172,9 +172,17 @@
 #
 # So they are named directly, with no wrapper: there is nothing for this build to
 # add to them. They are also the reason the CLI split them out — a user who wants
-# no Azure pays for no Azure.
+# no foreign gateways pays for no foreign gateways.
 #
-# THE SWITCH KEYS ARE NOT THE OLD NAMESPACE NAMES. They are `opencode`, `azure`,
+# THERE WERE FOUR GROUPS AND 17 ROUTES UNTIL CLI 0.16.1, which deleted the `azure`
+# group and its plugin: the single row it added shipped no endpoint, so the region
+# rule could not classify it, and the CLI deleted the row rather than keep guessing
+# (together with `google-vertex`, `databricks`, `snowflake-cortex` and
+# `cloudflare-ai-gateway`). Deleting the row here was MANDATORY rather than
+# tidy-up: `./azure` is gone from the CLI package's `exports`, so a row naming it
+# fails to resolve and the loader reports one entry that did not activate.
+#
+# THE SWITCH KEYS ARE NOT THE OLD NAMESPACE NAMES. They are `opencode`,
 # `china_gateways` and `foreign_gateways` (the CLI's `PluginSectionKey`). The
 # `qialike-*` spellings are what these sections were called when harness 0.1.5 let
 # a plugin register a settings namespace, and 0.1.7 removed that
@@ -192,9 +200,6 @@
 - insert:
     - id: qialike-foreign-gateways
       name: '@qialike/qialike-app/foreign-gateways'
-- insert:
-    - id: qialike-azure
-      name: '@qialike/qialike-app/azure'
 
 # ── theme: the CLI's colour schemes, and the picker that chooses one ────────
 #

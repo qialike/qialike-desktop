@@ -50,13 +50,22 @@ function scriptsUnder(dir) {
 describe('the repository’s standalone scripts', () => {
   // `apps/desktop-bin` holds the farm, the packager, the gates and every probe. It is
   // the directory a release runs, and none of it is compiled.
-  const scripts = scriptsUnder(join(ROOT, 'apps', 'desktop-bin'))
+  //
+  // `apps/desktop/build` is here for the same reason and one sharper one: it holds the
+  // electron-builder `sign` hook, which the BUILDER imports by path. A syntax error there
+  // would surface as a Windows packaging run that signs nothing — and, before the
+  // signature gate existed, as a release that looked fine.
+  const scripts = [
+    ...scriptsUnder(join(ROOT, 'apps', 'desktop-bin')),
+    ...scriptsUnder(join(ROOT, 'apps', 'desktop', 'build')),
+  ]
 
   it('finds the scripts, so this suite cannot pass by walking an empty tree', () => {
     // The failure mode of a file-system test is finding nothing and reporting success.
     // The packager and the probes are not optional parts of the repository.
     expect(scripts.length).toBeGreaterThan(15)
     expect(scripts.map((path) => relative(ROOT, path))).toContain(join('apps', 'desktop-bin', 'e2e.mjs'))
+    expect(scripts.map((path) => relative(ROOT, path))).toContain(join('apps', 'desktop', 'build', 'sign-windows.mjs'))
   })
 
   for (const script of scripts) {

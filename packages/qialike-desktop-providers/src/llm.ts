@@ -3,11 +3,19 @@
  *
  * WHAT THIS ROW IS. The qialike CLI already implements everything the desktop
  * needs from a model layer: an OpenAI-compatible adapter covering four wire
- * protocols, a 62-entry provider template catalogue, four loadable gateway
+ * protocols, a 44-entry provider template catalogue, three loadable gateway
  * groups, and a reasoning-effort catalogue. That implementation is host-side and
  * UI-agnostic — it talks to `ctx.llm` and reads `qialike.json`, never to Ink —
  * so the desktop re-hosts it instead of reimplementing it (DESIGN §7.2, and the
  * reuse contract the `ui-free-shared` gate enforces).
+ *
+ * THE FOUR-ENTRY CHANGES ARE CLI 0.16.1's, AND THEY ARRIVED WITHOUT A LINE OF CODE HERE.
+ * The catalogue went 47 → 44 templates and four → three gateway groups (the `azure`
+ * group and four more endpointless rows were deleted upstream), and the same release
+ * began scoping what a machine is offered by its REGION. Both are inherited by
+ * re-hosting rather than reimplementing, which is the whole argument of the paragraph
+ * above; `apps/desktop-bin/lib/harness-version.mjs` carries the re-check, and
+ * `tests/region-scope.test.mjs` measures the scoping through a real boot.
  *
  * WHY THERE IS A WRAPPER AT ALL, rather than the patch row naming
  * `@qialike/qialike-app/llm` directly. Two reasons, one present and one planned:

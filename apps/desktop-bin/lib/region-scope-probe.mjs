@@ -1,0 +1,139 @@
+/**
+ * Boot the composed profile under one REGION and report which providers it serves.
+ *
+ * NOT a test itself — a child program `tests/region-scope.test.mjs` spawns, once per
+ * region, for the same reason the other probes are children: `runProfile` mounts a
+ * real profile and takes over process lifetime.
+ *
+ * WHY THIS SUITE EXISTS AT ALL. CLI 0.16.1 scopes the provider catalogue to the
+ * machine's region, and this application inherits that by mounting the CLI's own
+ * provider plugin rather than copying its tables. "Inherits" is a claim about
+ * behaviour, and until this probe existed nothing here measured it: the other
+ * provider suites pin `QIALIKE_REGION=global` precisely so their derived totals stay
+ * apples to apples, which means they would all stay green if the scoping silently
+ * stopped working.
+ *
+ * WHAT IT REPORTS, and why each half is needed:
+ *
+ *   · `registered`  the adapter's route set — what can actually answer a request;
+ *   · `hidden`      the `tuiLlmTemplates` service's withdrawal set, which is where the
+ *                   region decision lands (CLI 0.16.1 unions it into the same set the
+ *                   Bee switch uses);
+ *   · `page`        the settings route's own view, one row per catalogue template with
+ *                   its `enabled` flag. This application does NOT recompute the region
+ *                   rule, so the only thing that can keep the page and the adapter
+ *                   agreeing is that the page reads this set. If that ever changes,
+ *                   the two disagree HERE rather than in front of a user.
+ *
+ * AND ONE HAND-CONFIGURED ROUTE. The CLI's fourth rule is "a route the user wrote by
+ * hand is never withheld", so the throwaway home seeds one: a route no template
+ * declares, with its own endpoint. It must survive BOTH regions — that is the whole
+ * point of the rule, and it is invisible to every static check.
+ *
+ * Usage: `node region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion]`
+ *
+ *   · `<cn|global>`     `QIALIKE_REGION` for the boot;
+ *   · `[configRegion]`  when given, also written to `qialike.json` as `region` — the
+ *                       durable override, which outranks the environment.
+ *
+ * Prints one JSON object.
+ *
+ * @module qialike-desktop/region-scope-probe
+ */
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const [runtimeDir, region, configRegion] = process.argv.slice(2)
+if (runtimeDir === undefined || (region !== 'cn' && region !== 'global')) {
+  process.stderr.write('usage: region-scope-probe.mjs <runtimeDir> <cn|global> [configRegion]\n')
+  process.exit(2)
+}
+
+const home = mkdtempSync(join(tmpdir(), 'qialike-region-'))
+process.env.DSH_HOME = home
+// Set BEFORE the profile mounts: the CLI's `region()` is memoised on first use, which
+// is exactly what a real launch does.
+process.env.QIALIKE_REGION = region
+
+/** A route no shipped template declares: the user's own endpoint, so rule ④ applies. */
+const OWN_ROUTE = 'my-own-relay'
+
+writeFileSync(join(home, 'qialike.json'), `${JSON.stringify({
+  ...(configRegion === undefined ? {} : { region: configRegion }),
+  llm: {
+    providers: {
+      [OWN_ROUTE]: {
+        displayName: 'My Own Relay',
+        baseURL: 'https://relay.example.com/v1',
+        api: 'openai-completions',
+        apiKeyEnv: 'MY_OWN_RELAY_API_KEY',
+        models: [{ id: 'house-model' }],
+      },
+    },
+  },
+}, null, 2)}\n`)
+
+try {
+  const appBoot = await import(pathToFileURL(join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js')).href)
+  const profileBoot = await import(pathToFileURL(join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'profile-boot.js')).href)
+
+  const profileDir = join(home, 'profiles', 'qialike-desktop')
+  appBoot.initProfile(profileDir, [
+    '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@qialike/qialike-desktop-app',
+  ])
+  const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+  const profile = appBoot.loadProfileDirectory('dsh', profileDir, installAnchor)
+
+  const running = await profileBoot.runProfile({
+    environment: appBoot.loadLayeredEnv('dsh'),
+    profile: 'qialike-desktop',
+    resolvedProfile: { profile, installAnchor },
+    patchFiles: [],
+    args: ['--no-open', '--port', '0'],
+  })
+
+  const ctx = running.ctx
+  const registered = ctx.get('llm').listProviders().map((provider) => provider.id)
+  const service = ctx.get('tuiLlmTemplates')
+
+  // The settings page, read over the authenticated route — the same handler the
+  // browser calls. Nothing here recomputes the region rule; the page's `enabled`
+  // flags are the assertion that it reads the CLI's own set.
+  const origin = `http://127.0.0.1:${ctx.get('webServer').port}`
+  const handshake = await fetch(ctx.get('connection').authenticatedUrl(`${origin}/`), { redirect: 'manual' })
+  const raw = handshake.headers.get('set-cookie')
+  const cookie = raw.slice(0, raw.indexOf(';'))
+  const listed = await (await fetch(`${origin}/api/qialike/providers`, { headers: { cookie } })).json()
+
+  process.stdout.write(`__REPORT__${JSON.stringify({
+    requested: { env: region, config: configRegion ?? null },
+    registered,
+    hidden: service === undefined ? null : service.hiddenRoutes(),
+    page: {
+      total: listed.routes.length,
+      enabled: listed.routes.filter((row) => row.enabled).map((row) => row.route),
+      disabled: listed.routes.filter((row) => !row.enabled).map((row) => row.route),
+      ownRoute: listed.routes.find((row) => row.route === OWN_ROUTE) ?? null,
+      // The reason travels with the row, so the page can name it instead of printing "disabled" for
+      // two facts whose remedies live in different files. Reporting the tally here is what keeps the
+      // claim "the page can say why" from being a claim about code nobody has seen run.
+      // A ROUTE THIS MACHINE IS NOT OFFERED IS NOT ON THE PAGE AT ALL — the same answer the CLI's
+      // `/models` gives. `absent` is derived from the adapter rather than from the page, so the
+      // assertion is that the page agrees with the model layer instead of with itself.
+      absent: registered.filter((route) => !listed.routes.some((row) => row.route === route)),
+      userOff: listed.routes.filter((row) => row.offReason === 'user').map((row) => row.route),
+    },
+    own: {
+      registered: registered.includes(OWN_ROUTE),
+      hidden: service === undefined ? null : service.hiddenRoutes().includes(OWN_ROUTE),
+    },
+  })}\n`)
+
+  await running.shutdown.shutdown(0)
+  process.exit(0)
+} finally {
+  rmSync(home, { recursive: true, force: true })
+}

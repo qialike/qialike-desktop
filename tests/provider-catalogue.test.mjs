@@ -64,7 +64,7 @@ describe.skipIf(!assembled)('the mounted provider catalogue', () => {
     expect(stderr).not.toMatch(/failed to import/u)
   }, 300_000)
 
-  it('registers everything that ships on: the core templates minus the switched-off row, the builtin, and four gateway groups', async () => {
+  it('registers everything that ships on: the core templates minus the switched-off row, the builtin, and three gateway groups', async () => {
     const { report } = await probe()
     const { catalogue, providers } = report
     // THE EXPECTATION IS DERIVED, NOT WRITTEN DOWN. It used to be the literal 62 with a comment explaining
@@ -112,8 +112,15 @@ describe.skipIf(!assembled)('the mounted provider catalogue', () => {
     const { report } = await probe()
     const providers = new Set(report.providers)
     // One route from each group, chosen so a group cannot pass by another group's
-    // route: the four rows mount independently and fail independently.
-    for (const route of ['opencode-zen', 'qiniu-ai', 'openrouter', 'azure']) {
+    // route: the rows mount independently and fail independently.
+    //
+    // THREE, NOT FOUR. The fourth route here used to be `azure`, whose group CLI
+    // 0.16.1 deleted along with the `./azure` export it was reached by; the row in
+    // `cordis.patch.yml` went with it. That deletion is also why this suite now pins
+    // `QIALIKE_REGION=global` inside the probe: `qiniu-ai` is a mainland endpoint
+    // that resells foreign models, so the region rule withholds it WHOLE on a
+    // mainland machine and this assertion would fail there for a correct reason.
+    for (const route of ['opencode-zen', 'qiniu-ai', 'openrouter']) {
       expect(providers.has(route), `${route} (gateway row missing?)`).toBe(true)
     }
   }, 300_000)

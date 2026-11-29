@@ -20,23 +20,39 @@
  *
  *   · `PROVIDER_TEMPLATES`            the core catalogue, one route per entry
  *   · `DEEPSEEK_OFFICIAL_ROUTE`       the CLI's own builtin, registered by the adapter rather than a template
- *   · four gateway groups            mounted by our own patch rows, one row each:
+ *   · three gateway groups           mounted by our own patch rows, one row each:
  *                                    `OPENCODE_TEMPLATES` / `CHINA_GATEWAY_TEMPLATES` /
- *                                    `FOREIGN_GATEWAY_TEMPLATES` / `AZURE_TEMPLATES`
+ *                                    `FOREIGN_GATEWAY_TEMPLATES`
+ *                                    (a fourth, `AZURE_TEMPLATES`, existed until CLI 0.16.1)
  *
- * WHY IT RESOLVES BY ABSOLUTE PATH. A bare `@qialike/qialike-app/llm` resolves against the **importing
- * module's** location, which is this repository — and the CLI is not in this repository's `node_modules`, it
- * is in the assembled runtime tree. So the caller passes that tree and the imports are file URLs into it,
- * which is how the probes already reach `@deepseek-ai/dsh-app-boot`.
+ * THE EXPECTATION IS THE REGIONLESS ONE, AND THAT IS WHY THE PROBES PIN `QIALIKE_REGION=global`. From CLI
+ * 0.16.1 the mounted set also depends on where this machine is: a mainland one keeps only providers whose
+ * endpoint is hosted there, and withholds a reseller whose catalogue carries foreign models. Re-deriving that
+ * here would be a second implementation of a rule the CLI owns — the mistake this module already exists to
+ * avoid for counts — so the arithmetic below stays region-free and the callers that compare it to a live
+ * registry pin the region they mean. `tests/region-scope.test.mjs` is the suite that measures the other side.
+ *
+ * WHY IT RESOLVES BY ABSOLUTE PATH — AND WHY THAT WAS CHANGED. A bare `@qialike/qialike-app/llm` resolves
+ * against the **importing module's** location, which is this repository, and the CLI is not in this
+ * repository's `node_modules`; it is in the assembled runtime tree. So the caller passes that tree, and the
+ * resolution is anchored inside it.
+ *
+ * It used to name `lib/<subpath>.js` directly, which quietly disabled the package's `exports` map. CLI 0.16.1
+ * deleted the `./azure` export while leaving the previous `lib/azure.js` on disk (the CLI's build does not
+ * clean `lib/`), so a file-path import kept loading a table that production could not: the probe reported a
+ * healthy four-group catalogue for a tree whose provider row was failing with
+ * `ERR_PACKAGE_PATH_NOT_EXPORTED`. Resolution now goes through `createRequire` + the package specifier, so a
+ * subpath the CLI has removed fails HERE, naming it, instead of surviving as a build artifact.
  *
  * @module qialike-desktop/catalogue-expectation
  */
 
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-/** The CLI package inside the runtime tree, by its real name — the tree symlinks it there. */
-const CLI_PACKAGE = join('node_modules', '@qialike', 'qialike-app', 'lib')
+/** The CLI package's name inside the runtime tree — the tree installs it under this. */
+const CLI_PACKAGE = '@qialike/qialike-app'
 
 /**
  * Rows the CLI's tables hide unless a switch is turned on.
@@ -63,12 +79,19 @@ const HIDDEN_BY_SWITCH = [
   { routesExport: 'QIALIKE_BEE_ROUTES', env: 'QIALIKE_BEE', defaultEnabled: false },
 ]
 
-/** The four gateway groups, in the order the comment in the test used to name them. */
+/**
+ * The gateway groups, in the order the comment in the test used to name them.
+ *
+ * The fourth — `['azure', 'azure', 'AZURE_TEMPLATES']` — was removed with CLI 0.16.1, which deleted the
+ * group, its plugin and its `./azure` export. It is not commented out: a table entry for a subpath the
+ * package no longer exports would fail on every run, and the honest state is that this application mounts
+ * three groups. A CLI that shipped a fifth would still be picked up only by editing this table, which is
+ * the one thing the guards below cannot discover on their own.
+ */
 const GATEWAY_GROUPS = [
   ['opencode', 'opencode', 'OPENCODE_TEMPLATES'],
   ['china', 'china-gateways', 'CHINA_GATEWAY_TEMPLATES'],
   ['foreign', 'foreign-gateways', 'FOREIGN_GATEWAY_TEMPLATES'],
-  ['azure', 'azure', 'AZURE_TEMPLATES'],
 ]
 
 /**
@@ -79,7 +102,19 @@ const GATEWAY_GROUPS = [
  *   total that a fully mounted catalogue should register.
  */
 export async function catalogueExpectation(runtimeDir) {
-  const load = async (subpath) => await import(pathToFileURL(join(runtimeDir, CLI_PACKAGE, `${subpath}.js`)).href)
+  // Anchored at the runtime tree, so the specifier resolves through the package's `exports` map exactly as
+  // it does when the Host imports it. `require.resolve` is the resolution half only — the import below is
+  // still a real ESM import, so this does not turn the modules into CommonJS.
+  const require = createRequire(join(runtimeDir, 'package.json'))
+  const load = async (subpath) => {
+    let resolved
+    try {
+      resolved = require.resolve(`${CLI_PACKAGE}/${subpath}`)
+    } catch (error) {
+      throw new Error(`${CLI_PACKAGE}/${subpath} no longer resolves from ${runtimeDir}: ${error.message}`)
+    }
+    return await import(pathToFileURL(resolved).href)
+  }
 
   const llm = await load('llm')
   const groups = {}
@@ -135,7 +170,12 @@ export async function catalogueExpectation(runtimeDir) {
     builtin,
     groups,
     gatewayRouteCount: gatewayRoutes.length,
-    /** Every route a fully mounted catalogue registers: the core, the builtin, and the four groups. */
+    /**
+     * Every route a fully mounted catalogue registers: the core, the builtin and the three groups.
+     *
+     * Region-free on purpose — see the module note. A caller that compares this to a live registry on a
+     * mainland machine is comparing two different questions.
+     */
     total: allTemplateIds.length - hiddenBySwitch.length + 1 + gatewayRoutes.length,
   }
 }

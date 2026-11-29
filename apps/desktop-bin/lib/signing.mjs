@@ -11,6 +11,9 @@
  * @module qialike-desktop/signing
  */
 
+import { existsSync } from 'node:fs'
+import { hasWindowsSigner } from './win-signature.mjs'
+
 /**
  * The `DSH_DESKTOP_UNSIGNED` escape hatch, as the harness's own desktop spells it.
  *
@@ -62,13 +65,29 @@ export const TARGETS = {
  * question, and it answers it loudly; a guess here would either block a good build
  * or wave through a bad one.
  *
+ * WINDOWS HAS A SECOND FORM, AND IT IS THE ONE THAT APPLIES HERE. The Certum certificate
+ * is a cloud one whose key cannot be exported, so `CSC_LINK`/`WIN_CSC_LINK` can never be
+ * set for it, and `CSC_NAME` names a Windows certificate store entry that only exists on
+ * that machine. What exists instead is the operator's signer script, wired into
+ * electron-builder as `win.signtoolOptions.sign` — so "is there a signer?" is a question
+ * about a file, asked through the injected `exists` probe to keep this function pure.
+ *
+ * PRESENCE IS NOT EVIDENCE, AND THIS IS NOT THE GATE. A script on disk says a signature
+ * is possible; whether one happened is decided afterwards, on the artifacts, by
+ * `win-signature.mjs` — which runs before any checksum is written. Keeping the two
+ * separate is what lets this function stay a pure policy while the real check has teeth.
+ *
  * @param targetName - `linux`, `mac` or `win`.
  * @param env - the process environment.
+ * @param exists - existence probe, injected so tests need no certificate or script.
  * @returns whether signing material appears to be configured.
  */
-export function hasSigningMaterial(targetName, env) {
+export function hasSigningMaterial(targetName, env, exists = existsSync) {
   if (targetName === 'mac') return hasEnv(env.CSC_LINK) || hasEnv(env.CSC_NAME)
-  if (targetName === 'win') return hasEnv(env.CSC_LINK) || hasEnv(env.WIN_CSC_LINK) || hasEnv(env.CSC_NAME)
+  if (targetName === 'win') {
+    return hasEnv(env.CSC_LINK) || hasEnv(env.WIN_CSC_LINK)
+      || hasEnv(env.CSC_NAME) || hasWindowsSigner(env, exists)
+  }
   return false
 }
 
@@ -92,7 +111,7 @@ export function hasSigningMaterial(targetName, env) {
  * @param options.env - the process environment.
  * @returns the decision; `unsigned` and `checksums` are what the caller acts on.
  */
-export function signingDecision({ targetName, hostPlatform, env }) {
+export function signingDecision({ targetName, hostPlatform, env, exists = existsSync }) {
   const target = TARGETS[targetName]
   if (target === undefined) {
     return {
@@ -108,13 +127,14 @@ export function signingDecision({ targetName, hostPlatform, env }) {
         + `lock. Build on ${target.platform}, or in CI with a per-platform job.`,
     }
   }
-  const signed = hasSigningMaterial(targetName, env)
+  const signed = hasSigningMaterial(targetName, env, exists)
   if (target.requiresSignature && !signed && !unsignedAllowed(env)) {
     return {
       ok: false,
       reason: `refusing to build an unsigned ${targetName} package.\n`
         + '  · To sign it: set CSC_LINK and CSC_KEY_PASSWORD (and for macOS notarization also\n'
-        + '    APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID).\n'
+        + '    APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID). Windows can also be\n'
+        + '    signed through a signer script — see lib/win-signature.mjs.\n'
         + `  · To build it unsigned on purpose: set ${UNSIGNED_ENV}=1. That writes an UNSIGNED\n`
         + '    notice beside the artifacts, so nobody mistakes them for a release.',
     }

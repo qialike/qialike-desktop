@@ -4,7 +4,7 @@
  * WHY THIS IS ITS OWN MODULE, IN TWO PARTS.
  *
  * *By responsibility.* Everything else in this package re-hosts something the CLI
- * already built — its adapter, its 62-provider catalogue, its four gateway groups.
+ * already built — its adapter, its provider catalogue, its gateway groups.
  * This is the one piece that is ours: the CLI probes a gateway's live `/models`
  * endpoint inside its own list path, which answers for a route it already serves and
  * cannot answer for a provider **being added**. The harness models that case with

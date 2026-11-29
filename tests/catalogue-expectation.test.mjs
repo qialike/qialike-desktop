@@ -20,9 +20,17 @@ import { catalogueExpectation } from '../apps/desktop-bin/lib/catalogue-expectat
 /** Where the module looks for the CLI, inside a tree it is given. */
 const CLI_LIB = join('node_modules', '@qialike', 'qialike-app', 'lib')
 
+/** The CLI package's own directory, whose manifest carries the `exports` map. */
+const CLI_PACKAGE = join('node_modules', '@qialike', 'qialike-app')
+
 /**
- * The five tables. Counts are chosen so a mix-up in the sum would show: 3 templates (one of them hidden by
- * its switch, so 2 mount) + 1 builtin + (2 + 1 + 1 + 1) = 8.
+ * The four tables. Counts are chosen so a mix-up in the sum would show: 3 templates (one of them hidden by
+ * its switch, so 2 mount) + 1 builtin + (2 + 1 + 1) = 7.
+ *
+ * THERE WERE FIVE. `azure` was the fifth table until CLI 0.16.1 deleted the group, and the manifest below
+ * is what makes its absence testable rather than merely absent: resolution now goes through `exports`, so a
+ * table file sitting in `lib/` is not reachable unless the manifest says it is. That is exactly the state
+ * the CLI left behind — the export deleted, the stale `lib/azure.js` still on disk.
  *
  * `QIALIKE_BEE_ROUTE` points at `'c'` **on purpose**: the hidden-row rule must name a row that really
  * exists, and a fixture where it named nothing would leave that guard untested.
@@ -44,15 +52,36 @@ export const QIALIKE_BEE_ROUTES = ['c']
 `,
   'foreign-gateways': `export const FOREIGN_GATEWAY_TEMPLATES = [{ route: 'fg-1' }]
 `,
-  azure: `export const AZURE_TEMPLATES = [{ route: 'az-1' }]
-`,
 }
 
 let root
 
+/**
+ * The manifest the module resolves through, with one subpath per table above.
+ *
+ * REQUIRED SINCE THE MODULE STOPPED NAMING `lib/*.js`. Naming the file directly bypassed the package's
+ * `exports`, which is how a table the CLI had deleted kept loading from a stale build artifact; going
+ * through the specifier means the manifest decides what exists. A fixture tree without one would fail
+ * before it could test anything, so it is written here — and an override of `null` drops a subpath, to
+ * reproduce "the CLI removed the export but left the file".
+ *
+ * @param overrides - subpath → target, or `null` to remove the subpath entirely.
+ * @returns the manifest's text.
+ */
+function manifest(overrides = {}) {
+  const subpaths = ['llm', 'opencode', 'china-gateways', 'foreign-gateways']
+  const exports = Object.fromEntries(subpaths.map((name) => [`./${name}`, `./lib/${name}.js`]))
+  for (const [subpath, target] of Object.entries(overrides)) {
+    if (target === null) delete exports[subpath]
+    else exports[subpath] = target
+  }
+  return `${JSON.stringify({ name: '@qialike/qialike-app', type: 'module', exports }, null, 2)}\n`
+}
+
 /** Write a synthetic runtime tree, overriding or omitting individual tables. */
-function tree(overrides = {}) {
+function tree(overrides = {}, { exports: exportOverrides } = {}) {
   mkdirSync(join(root, CLI_LIB), { recursive: true })
+  writeFileSync(join(root, CLI_PACKAGE, 'package.json'), manifest(exportOverrides))
   for (const [name, source] of Object.entries({ ...TABLES, ...overrides })) {
     if (source === null) continue
     writeFileSync(join(root, CLI_LIB, `${name}.js`), source)
@@ -68,7 +97,7 @@ afterEach(() => {
 })
 
 describe('the derived catalogue expectation', () => {
-  it('sums the core templates, the builtin and the four gateway groups', async () => {
+  it('sums the core templates, the builtin and the three gateway groups', async () => {
     const expected = await catalogueExpectation(tree())
     // `'c'` is the hidden row, so it is a template but not an expected mount.
     expect(expected.allTemplateIds).toEqual(['a', 'b', 'c'])
@@ -76,10 +105,10 @@ describe('the derived catalogue expectation', () => {
     expect(expected.hiddenBySwitch).toEqual(['c'])
     expect(expected.catalogueOnlyRoutes).toEqual(['c'])
     expect(expected.builtin).toBe('builtin-route')
-    expect(expected.groups).toEqual({ opencode: ['oc-1', 'oc-2'], china: ['cn-1'], foreign: ['fg-1'], azure: ['az-1'] })
-    expect(expected.gatewayRouteCount).toBe(5)
-    // 2 mounting core (3 templates minus the hidden one) + 1 builtin + 5 gateway.
-    expect(expected.total).toBe(8)
+    expect(expected.groups).toEqual({ opencode: ['oc-1', 'oc-2'], china: ['cn-1'], foreign: ['fg-1'] })
+    expect(expected.gatewayRouteCount).toBe(4)
+    // 2 mounting core (3 templates minus the hidden one) + 1 builtin + 4 gateway.
+    expect(expected.total).toBe(7)
   })
 
   it('mounts the hidden row when its switch is turned on, which is what the switch is for', async () => {
@@ -92,7 +121,7 @@ describe('the derived catalogue expectation', () => {
       const on = await catalogueExpectation(tree())
       expect(on.hiddenBySwitch).toEqual([])
       expect(on.coreTemplateIds).toEqual(['a', 'b', 'c'])
-      expect(on.total).toBe(9)
+      expect(on.total).toBe(8)
 
       process.env.QIALIKE_BEE = '0'
       const off = await catalogueExpectation(tree())
@@ -130,8 +159,8 @@ export const DEEPSEEK_OFFICIAL_ROUTE = 'builtin-route'
 export const QIALIKE_BEE_ROUTES = ['c']
 `,
     }))
-    // 4 templates minus the one hidden row, + builtin, + 5 gateway.
-    expect(grown.total).toBe(9)
+    // 4 templates minus the one hidden row, + builtin, + 4 gateway.
+    expect(grown.total).toBe(8)
   })
 
   it('refuses rather than shrinking the expectation when a table is missing', async () => {
@@ -141,8 +170,17 @@ export const QIALIKE_BEE_ROUTES = ['c']
   })
 
   it('refuses an empty table, not only a missing one', async () => {
-    await expect(catalogueExpectation(tree({ azure: 'export const AZURE_TEMPLATES = []\n' })))
-      .rejects.toThrow(/AZURE_TEMPLATES/u)
+    await expect(catalogueExpectation(tree({ 'foreign-gateways': 'export const FOREIGN_GATEWAY_TEMPLATES = []\n' })))
+      .rejects.toThrow(/FOREIGN_GATEWAY_TEMPLATES/u)
+  })
+
+  it('refuses a table whose export the manifest no longer declares, however present the file is', async () => {
+    // THE SHAPE CLI 0.16.1 LEFT BEHIND, and the reason this module stopped naming `lib/*.js`: the previous
+    // build's file is still on disk, so a path-based load succeeds and reports a group production cannot
+    // import. Resolving through `exports` turns that into a failure here, naming the subpath — the file is
+    // written by `tree()` and is NOT deleted by the override below.
+    await expect(catalogueExpectation(tree({}, { exports: { './foreign-gateways': null } })))
+      .rejects.toThrow(/foreign-gateways/u)
   })
 
   it('refuses a missing or empty core template list', async () => {

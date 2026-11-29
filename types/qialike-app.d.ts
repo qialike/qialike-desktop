@@ -40,6 +40,21 @@
  * or consumed here yet — the add-provider dialog has no key link and
  * `providers/src/discovery.ts` probes `/models` itself. Both are candidates, not
  * dependencies.
+ *
+ * RE-CHECKED AGAINST 0.16.1, AND THIS TIME A DECLARATION HAD TO GO. Every `llm`
+ * member below still resolves, and `PROVIDER_TEMPLATES` is 44 (it was 47 in 0.16.0:
+ * three rows went), but the package now exports **three** gateway tables instead of
+ * four — `./azure` is gone from `exports`, together with the plugin and the config
+ * section. Five provider rows were deleted in all (`azure`, `google-vertex`,
+ * `databricks`, `snowflake-cortex`, `cloudflare-ai-gateway`), every one of them
+ * because it shipped no endpoint for the region rule to classify.
+ *
+ * The failure this file cannot catch on its own, worth writing down: an ambient
+ * `declare module` keeps `tsc` green for a subpath that no longer exists, and the
+ * CLI's build leaves the previous `lib/azure.js` on disk, so a file-path import
+ * keeps working too. The break only appears when the package is imported by
+ * SPECIFIER through `exports` — which is what the build does, and what
+ * `catalogue-expectation.mjs` was changed to do.
  */
 
 declare module '@qialike/qialike-app/llm' {
@@ -128,8 +143,13 @@ declare module '@qialike/qialike-app/llm' {
   /**
    * The shipped provider catalogue, validated at module load by the CLI.
    *
-   * Read-only, and the reason the desktop settings page can offer 44 providers
-   * before the user has configured anything.
+   * Read-only, and the reason the desktop settings page can offer 44 templates
+   * before the user has configured anything. It is 44 from CLI 0.16.1 (47 in 0.16.0):
+   * three of the five deleted endpointless rows lived here, the other two in
+   * `foreign-gateways` (11 → 10) and — for `azure` — in a group that no longer
+   * exists. How many of those 44 a given machine may actually use is the region
+   * rule's answer, not this table's; see the `region` note in
+   * `packages/qialike-desktop-providers/src/index.ts`.
    */
   export const PROVIDER_TEMPLATES: readonly TuiProviderTemplate[]
 
@@ -186,7 +206,7 @@ declare module '@qialike/qialike-app/llm' {
 }
 
 /**
- * The four loadable gateway groups.
+ * The three loadable gateway groups.
  *
  * Each is a sibling plugin of `./llm` that registers its templates through the
  * `tuiLlmTemplates` service, and each reads its own switch from `qialike.json`.
@@ -194,9 +214,26 @@ declare module '@qialike/qialike-app/llm' {
  * group a route belongs to, and `apply` is not called from here — the bundle's
  * patch rows mount these modules directly.
  *
+ * THERE WERE FOUR UNTIL CLI 0.16.1, WHICH DELETED THE FOURTH. The `azure` group went
+ * together with `google-vertex`, `databricks`, `snowflake-cortex` and
+ * `cloudflare-ai-gateway`: none of them shipped a built-in endpoint, so the region
+ * rule had nothing to classify, and the CLI removed the rows instead of guessing.
+ * `./azure` is gone from the package's `exports`, so `import
+ * '@qialike/qialike-app/azure'` now throws `ERR_PACKAGE_PATH_NOT_EXPORTED`. That is
+ * the reason this declaration is gone as well — an ambient `declare module` for a
+ * subpath that no longer exists is a claim nothing checks, and `tsc` would have
+ * stayed green while the row failed to activate at boot.
+ *
+ * A stale `lib/azure.js` DOES survive in a checkout built before the deletion (the
+ * CLI's build does not clean `lib/`), and it still exports the old table. Anything
+ * that reaches the build output by FILE PATH rather than by package specifier will
+ * therefore keep working against a subpath production cannot import — which is why
+ * `apps/desktop-bin/lib/catalogue-expectation.mjs` resolves through `exports`
+ * instead of naming `lib/*.js` directly.
+ *
  * The switch keys are the CLI's `PluginSectionKey` spellings (`opencode`,
- * `azure`, `china_gateways`, `foreign_gateways`), not the `qialike-*` namespace
- * names that predate harness 0.1.7.
+ * `china_gateways`, `foreign_gateways`), not the `qialike-*` namespace names that
+ * predate harness 0.1.7.
  */
 declare module '@qialike/qialike-app/opencode' {
   import type { TuiProviderTemplate } from '@qialike/qialike-app/llm'
@@ -214,10 +251,4 @@ declare module '@qialike/qialike-app/foreign-gateways' {
   import type { TuiProviderTemplate } from '@qialike/qialike-app/llm'
   /** The Western gateway routes this group adds. */
   export const FOREIGN_GATEWAY_TEMPLATES: readonly TuiProviderTemplate[]
-}
-
-declare module '@qialike/qialike-app/azure' {
-  import type { TuiProviderTemplate } from '@qialike/qialike-app/llm'
-  /** The single Azure route this group adds. */
-  export const AZURE_TEMPLATES: readonly TuiProviderTemplate[]
 }

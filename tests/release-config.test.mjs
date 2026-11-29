@@ -43,6 +43,7 @@ function configWith(env) {
     '  artifactNames: { linux: c.linux.artifactName, mac: c.mac.artifactName, win: c.win.artifactName },',
     '  executableNames: { linux: c.linux.executableName, mac: c.mac.executableName, win: c.win.executableName },',
     '  productName: c.productName,',
+    '  winSign: c.win.signtoolOptions,',
     '}))',
   ].join('\n')
   const configPath = join(ROOT, 'apps', 'desktop', 'electron-builder.config.mjs')
@@ -98,6 +99,22 @@ describe('signing and notarization', () => {
       APPLE_APP_SPECIFIC_PASSWORD: 'abcd-efgh-ijkl-mnop',
       APPLE_TEAM_ID: 'ABCDE12345',
     })).mac.notarize).toBe(true)
+  })
+
+  it('signs Windows through a custom hook, because this certificate has no exportable key', () => {
+    // The Certum OV key lives in an HSM, so there is no `.pfx` for `CSC_LINK` and the
+    // store route (`certificateSha1`) is refused off Windows. The hook is the only
+    // shape that works, so its absence would mean silently unsigned artifacts.
+    const sign = configWith({}).winSign
+    expect(sign?.sign).toBe('./build/sign-windows.mjs')
+  })
+
+  it('pins the Windows hash to sha256 only, which is what the signer can produce', () => {
+    // electron-builder's default is `['sha1', 'sha256']`, which calls the hook twice and
+    // expects a nested second signature. The Certum signer emits one sha256 signature,
+    // and Windows 10+ rejects new sha1 signatures regardless.
+    const sign = configWith({}).winSign
+    expect(sign?.signingHashAlgorithms).toEqual(['sha256'])
   })
 
   it('runs the macOS build under the hardened runtime', () => {

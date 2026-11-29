@@ -322,10 +322,31 @@ export default {
    * a `$DSH_HOME`, and an installer that can uninstall cleanly is what a user
    * expects from something that writes outside its own folder.
    *
-   * SIGNING: `CSC_LINK` / `CSC_KEY_PASSWORD` hold a certificate, and for an
-   * EV/token-based signer electron-builder also accepts `WIN_CSC_LINK`. v1 ships
-   * unsigned by decision (DESIGN §12.2 R7) — SmartScreen warns until a certificate
-   * exists, and `package.mjs` refuses an unsigned build unless that is explicit.
+   * SIGNING: a CUSTOM HOOK, BECAUSE `CSC_LINK` CANNOT WORK HERE. The certificate is a
+   * Certum OV cloud one: its key is generated in Certum's HSM and cannot be exported
+   * (`~/deepseek/docs/cli/sign-windows.md` §1), so there is no `.pfx` for `CSC_LINK`, and
+   * `signtoolOptions.certificateSha1` — the store route — is refused by app-builder-lib
+   * off Windows. `build/sign-windows.mjs` therefore hands each PE to the operator's
+   * `sign-windows.sh`, which drives jsign + SunPKCS11 against the token. `osslsigncode`
+   * — electron-builder's own non-Windows signer — cannot be used at all: it segfaults on
+   * this cloud module (§5.4), so the hook is not a preference.
+   *
+   * WHY THE HOOK AND NOTHING ELSE IS NEEDED: `signFile()` calls a custom signer even when
+   * no `cscInfo` was resolved, and `publisherName` only reaches `app-update.yml` under
+   * `forceCodeSigning` (app-builder-lib `PublishManager`), which this build does not set.
+   * Turning that on would require an explicit `signtoolOptions.publisherName`, because
+   * `computePublisherName()` throws "Internal error: cannot compute subject using
+   * certificate info" when it has neither a certificate nor that field.
+   *
+   * `signingHashAlgorithms` IS PINNED, and it is not cosmetic: the default is
+   * `['sha1', 'sha256']`, which calls the hook twice and expects a nested second
+   * signature. The Certum signer emits one sha256 signature, and the hook refuses any
+   * other digest rather than producing something nothing asked for.
+   *
+   * v1 shipped unsigned by decision (DESIGN §12.2 R7). Now that the certificate exists,
+   * an unsigned Windows build is still possible — `DSH_DESKTOP_UNSIGNED=1` — but the
+   * artifacts are then verified as unsigned and `package.mjs` refuses to write their
+   * `SHA256SUMS` unless that opt-out was stated.
    */
   win: {
     // Derives `qialike-desktop-win-x64.exe`, and `…-win-arm64.exe` for the other arch. Without
@@ -363,6 +384,13 @@ export default {
     executableName: 'qialike-desktop',
     target: [{ target: 'nsis', arch: ['x64', 'arm64'] }],
     icon: 'build/icon.png',
+    signtoolOptions: {
+      // Relative to the electron-builder project directory (`apps/desktop`), which is
+      // the cwd `package.mjs` gives the builder — `resolveFunction` resolves a
+      // `./`-prefixed hook against cwd, then requires it to be inside the workspace root.
+      sign: './build/sign-windows.mjs',
+      signingHashAlgorithms: ['sha256'],
+    },
   },
 
   nsis: {

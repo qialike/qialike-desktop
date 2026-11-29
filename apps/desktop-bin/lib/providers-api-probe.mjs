@@ -31,6 +31,9 @@ if (runtimeDir === undefined) {
 
 const home = mkdtempSync(join(tmpdir(), 'qialike-providers-'))
 process.env.DSH_HOME = home
+// See provider-registry-probe.mjs: the expected catalogue is derived region-free, so the live registry
+// it is compared against has to be the unscoped one. The scoped behaviour has its own suite.
+process.env.QIALIKE_REGION = 'global'
 
 /** The key this application must leave alone when it rewrites the file. */
 const FOREIGN_KEY = 'sidebar_mode'
@@ -42,8 +45,10 @@ writeFileSync(join(home, 'qialike.json'), `${JSON.stringify({
   // A gateway group switch, off. The group's own plugin withdraws its routes as
   // it mounts, through the same service this API drives — so this is the case
   // where the two controls meet, and the one that decides whether "enable" on a
-  // group-disabled route tells the truth.
-  azure: { enabled: false },
+  // group-disabled route tells the truth. `opencode` since CLI 0.16.1 deleted the
+  // `azure` group entirely (it also deleted its `./azure` export, so the row that
+  // used to mount it no longer exists to switch off).
+  opencode: { enabled: false },
   llm: {
     providers: {
       [SEEDED_ROUTE]: { displayName: 'Seeded', baseURL: 'https://seeded.example/v1', apiKeyEnv: 'SEEDED_API_KEY' },
@@ -99,10 +104,10 @@ try {
 
   const before = await list()
   // The group switch must have taken effect before anything else is measured.
-  const groupDisabledAtBoot = !ctx.get('llm').listProviders().some((provider) => provider.id === 'azure')
-  const groupRouteRow = routeOf(before.body, 'azure')
-  const groupEnable = await post({ op: 'setEnabled', route: 'azure', enabled: true })
-  const groupEnabledAfter = ctx.get('llm').listProviders().some((provider) => provider.id === 'azure')
+  const groupDisabledAtBoot = !ctx.get('llm').listProviders().some((provider) => provider.id === 'opencode-zen')
+  const groupRouteRow = routeOf(before.body, 'opencode-zen')
+  const groupEnable = await post({ op: 'setEnabled', route: 'opencode-zen', enabled: true })
+  const groupEnabledAfter = ctx.get('llm').listProviders().some((provider) => provider.id === 'opencode-zen')
   const saved = await post({
     op: 'save',
     route: ADDED_ROUTE,

@@ -29,7 +29,7 @@ qialike-desktop-win-x64.exe                  # per-user installer, no admin righ
 |---|---|
 | **AppImage** | Self-contained, ~232 MB. Needs **libfuse2**; without it, run `./qialike-desktop-linux-*.AppImage --appimage-extract-and-run`. |
 | **deb** | ~173 MB, for **Debian-family** distributions. The executable is `qialike`. |
-| **Windows installer** | NSIS, ~204 MB, installs per user. The executable is `qialike-desktop`. Unsigned unless the release notes say otherwise, so SmartScreen warns on first run. |
+| **Windows installer** | NSIS, ~204 MB, installs per user. The executable is `qialike-desktop`. Signed with the project's OV certificate when one is configured, and the build verifies the signature before it writes any checksum; SmartScreen still warns until the publisher earns reputation. |
 | **glibc** | **≥ 2.28** (Ubuntu 20.04 or newer). A musl-based distribution is not supported. |
 | **Architecture** | **x86-64 only.** arm64 is not a target, so it is refused rather than attempted. |
 | **macOS** | **Not built.** The native components cannot be cross-produced, so each target has to be built on its own platform. |
@@ -57,7 +57,43 @@ The welcome page is driven by that credential store rather than by a "seen it" f
   configured.
 
 You can also reach all of this later under **Settings → Providers**, where routes can be added,
-disabled, re-enabled and removed, and new models can be discovered from the provider itself.
+disabled, re-enabled and removed, and new models can be discovered from the provider itself. Routes
+already configured are listed whether or not their key resolves, so a provider you disabled can be
+brought back from the same page.
+
+## Which providers you are offered depends on your region
+
+The catalogue is scoped to where this machine is, so a mainland install is not offered providers it
+cannot reach or pay for. The rule is the one built into CLI `0.16.1`, and this application does not
+reimplement it — it mounts the CLI's model layer, so the two products always give the same answer.
+
+- **Mainland** is inferred from the system language being **Simplified Chinese**. `zh_TW` / `zh_HK` /
+  `zh-MO` / `zh-Hant` count as elsewhere and keep every provider.
+- A mainland machine sees only providers **hosted** in the mainland. It is the endpoint that decides,
+  not the company: `alibaba-cn` is offered where `alibaba` is not.
+- A provider whose own catalogue **resells foreign models** is left out entirely, not trimmed.
+- Leaving one out means it is **not listed at all** on the Providers page — the same answer the CLI's
+  `/models` gives. Nothing is hidden behind a disabled switch, because you could not enable it.
+- A provider **you added yourself** — your own gateway, a relay, your own model list — is never left
+  out. That is the point of adding it.
+- Newer models a provider starts advertising are filtered the same way, so a reseller's catalogue
+  cannot leak one back in.
+
+**If the guess is wrong**, override it. `region` in `~/.dsh/qialike.json` applies to every run and wins
+over everything; `QIALIKE_REGION=cn|global` applies to one run:
+
+```json
+{ "region": "global" }
+```
+
+Either spelling also accepts `china` / `mainland` and `intl` / `world`. An unrecognised value is
+ignored rather than honoured, so a typo falls back to the system-language guess instead of pinning a
+region you did not ask for. The setting is read once at startup, so a change takes effect on the next
+launch. Everything runs offline: the region is never looked up over the network.
+
+Prefer the file. The variable has to be in the environment of the application process, so it reaches
+this one reliably only when you launch it from a shell that exports it — an icon click on Windows or
+macOS inherits no such variable.
 
 ## What it shares with the CLI
 
@@ -158,8 +194,10 @@ Stated plainly, because a user guide that only lists successes is a worse guide:
   child process; the dialog has not been seen produced by an actual backend death.
 - **macOS.** Not built. Configuration is complete, and the build policy refuses to produce it
   anywhere but its own platform.
-- **A signed Windows build.** The Windows installer is produced unsigned unless signing material is
-  supplied, so SmartScreen has to be clicked through.
+- **A signed Windows build, end to end.** The signing hook and the signature gate are in place and
+  their decision logic is tested, but no Windows build has been run through them here — this
+  repository's policy refuses to package for Windows off Windows. See
+  `~/deepseek/docs/desktop/qialike-desktop-release.md` §7.4 for the checks that machine has to make.
 - **arm64.** Not a target.
 
 ## Issues and contributing

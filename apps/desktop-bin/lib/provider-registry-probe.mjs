@@ -54,6 +54,12 @@ if (runtimeDir === undefined) {
 // `$DSH_HOME`, or a stale profile would decide what it reports.
 const home = mkdtempSync(join(tmpdir(), 'qialike-registry-'))
 process.env.DSH_HOME = home
+// THE REGION IS PINNED, BECAUSE THE EXPECTATION IS REGION-FREE. From CLI 0.16.1 the mounted set
+// depends on where the machine is, while `catalogueExpectation()` derives the full catalogue from the
+// CLI's tables. Without this the comparison would be apples to oranges on a mainland host (and green
+// on this one), which is the shape of a test that reports the developer's laptop as the product.
+// `tests/region-scope.test.mjs` measures the scoped side deliberately, with a probe of its own.
+process.env.QIALIKE_REGION = 'global'
 
 try {
   const appBoot = await import(pathToFileURL(join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js')).href)

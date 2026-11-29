@@ -90,7 +90,7 @@ window.__ModuleLoader__.load({
       'unlisted': 'from a plugin',
       'keySet': 'API key set',
       'keyMissing': 'No API key',
-      'models': 'models',
+      'models': 'models declared',
       'route': 'Route id',
       'routeHint': 'Lowercase id, e.g. my-gateway. It keys the profile and the API-key name.',
       'displayName': 'Display name',
@@ -164,7 +164,7 @@ window.__ModuleLoader__.load({
       'unlisted': '来自插件',
       'keySet': '密钥已配置',
       'keyMissing': '未配置密钥',
-      'models': '个模型',
+      'models': '个已声明模型',
       'route': '路由 id',
       'routeHint': '小写 id，例如 my-gateway。它同时决定 profile 的键与密钥名。',
       'displayName': '显示名',
@@ -527,6 +527,9 @@ window.__ModuleLoader__.load({
           catalogue
             ? h('span', { style: styles.tag }, row.keyConfigured ? t('keySetTag') : t('keyMissingTag'))
             : null,
+          // NO "REGION" TAG, BECAUSE THERE IS NO SUCH ROW: the Host drops a route this machine is not
+          // offered before the page sees it, which is what the CLI's `/models` does. A row here can
+          // therefore be off only for a reason the user can act on — their own switch, or a group's.
           catalogue || isBee ? null : h('span', { style: styles.tag }, row.enabled ? t('enabled') : t('disabled')),
           catalogue
             ? null
@@ -551,8 +554,9 @@ window.__ModuleLoader__.load({
             ? null
             : h('button', {
               style: styles.button,
-              // A group switch outranks this one, so an "enable" here would be a control that
-              // cannot do what it says. The group's tag explains why.
+              // A GROUP SWITCH OUTRANKS THIS ONE — its plugin re-applies itself on every remount, so
+              // clearing this row's own flag would not bring the route back. The group's tag says where
+              // the decision lives; this control just refuses rather than promising what it cannot do.
               disabled: busy || (!row.enabled && row.groupDisabled),
               title: !row.enabled && row.groupDisabled ? t('groupOffHint') : undefined,
               onClick: async () => { await post({ op: 'setEnabled', route: row.route, enabled: !row.enabled }) },
@@ -758,6 +762,11 @@ window.__ModuleLoader__.load({
 
       // Only providers a user can actually configure: the builtin cannot be given
       // a route profile, and a group-disabled one would refuse the key anyway.
+      // THE SAME PREDICATE AS "CAN THIS ACTUALLY ANSWER", which is why it reads `enabled` rather
+      // than `keyConfigured`: from CLI 0.16.1 the region rule withholds routes without adding them to
+      // any withdrawal set, so a first-run list built from the file or the sets would offer a provider
+      // the model layer does not serve — and the key the user pasted would be stored against a route
+      // that can never answer. `enabled` is derived from the adapter on the Host side.
       const choices = state.data.routes.filter((row) => row.enabled && !row.groupDisabled)
       const selected = choices.find((row) => row.route === step.route)
 

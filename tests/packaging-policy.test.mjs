@@ -16,9 +16,24 @@
 
 import { describe, expect, it } from 'vitest'
 import { TARGETS, UNSIGNED_ENV, hasSigningMaterial, signingDecision } from '../apps/desktop-bin/lib/signing.mjs'
+import { DEFAULT_SIGN_SCRIPT, SIGN_SCRIPT_ENV } from '../apps/desktop-bin/lib/win-signature.mjs'
 
 /** A certificate, in the form electron-builder reads. */
 const CERT = { CSC_LINK: 'file:///tmp/cert.pfx', CSC_KEY_PASSWORD: 'hunter2' }
+
+/**
+ * "Nothing is installed on this machine", for the cases that assert an absence.
+ *
+ * REQUIRED SINCE WINDOWS GAINED A SECOND SIGNING FORM. The Certum path is a script on
+ * disk rather than an exported `.pfx`, so on the one machine that can sign, a bare
+ * `{}` env really does mean "signing is configured" — and a test that relied on the
+ * ambient filesystem would pass here and fail on a fresh checkout. The probe makes the
+ * case say what it means.
+ */
+const NOTHING_INSTALLED = () => false
+
+/** "The default signer location exists, nothing else does". */
+const DEFAULT_SIGNER_ONLY = (path) => path.endsWith(DEFAULT_SIGN_SCRIPT)
 
 describe('targets', () => {
   it('names the three platforms this application ships for', () => {
@@ -48,7 +63,20 @@ describe('hasSigningMaterial', () => {
     // secret and gets an unsigned artifact that the policy believed was signed.
     expect(hasSigningMaterial('mac', { CSC_LINK: '' })).toBe(false)
     expect(hasSigningMaterial('mac', { CSC_LINK: '   ' })).toBe(false)
-    expect(hasSigningMaterial('win', {})).toBe(false)
+    expect(hasSigningMaterial('win', {}, NOTHING_INSTALLED)).toBe(false)
+  })
+
+  it('accepts the signer script as Windows signing material, which is the only form this certificate has', () => {
+    // The Certum key lives in an HSM and cannot be exported, so `CSC_LINK` can never be
+    // set for it and `certificateSha1` only works on Windows. What exists is the signer
+    // script electron-builder calls as `win.signtoolOptions.sign`.
+    expect(hasSigningMaterial('win', { [SIGN_SCRIPT_ENV]: '/opt/sign-windows.sh' }, (path) => path === '/opt/sign-windows.sh')).toBe(true)
+    // A path that is set but absent is NOT material: a typo must not read as "signed".
+    expect(hasSigningMaterial('win', { [SIGN_SCRIPT_ENV]: '/opt/typo.sh' }, NOTHING_INSTALLED)).toBe(false)
+    // The default home is found without any variable at all.
+    expect(hasSigningMaterial('win', {}, DEFAULT_SIGNER_ONLY)).toBe(true)
+    // And macOS does not get the Windows form by accident.
+    expect(hasSigningMaterial('mac', {}, DEFAULT_SIGNER_ONLY)).toBe(false)
   })
 
   it('reports none for Linux, which has nothing to look for', () => {
@@ -85,7 +113,7 @@ describe('signingDecision', () => {
   it('refuses macOS and Windows without signing material', () => {
     for (const targetName of ['mac', 'win']) {
       const host = TARGETS[targetName].platform
-      const decision = signingDecision({ targetName, hostPlatform: host, env: {} })
+      const decision = signingDecision({ targetName, hostPlatform: host, env: {}, exists: NOTHING_INSTALLED })
       expect(decision.ok, targetName).toBe(false)
       expect(decision.reason).toContain('refusing to build an unsigned')
       // The refusal has to carry the remedy, or the next person works it out from
@@ -97,7 +125,12 @@ describe('signingDecision', () => {
 
   it('builds macOS and Windows when a certificate is configured', () => {
     for (const targetName of ['mac', 'win']) {
-      const decision = signingDecision({ targetName, hostPlatform: TARGETS[targetName].platform, env: CERT })
+      const decision = signingDecision({
+        targetName,
+        hostPlatform: TARGETS[targetName].platform,
+        env: CERT,
+        exists: NOTHING_INSTALLED,
+      })
       expect(decision.ok, targetName).toBe(true)
       expect(decision.signed).toBe(true)
       expect(decision.unsigned).toBe(false)
@@ -110,6 +143,7 @@ describe('signingDecision', () => {
         targetName,
         hostPlatform: TARGETS[targetName].platform,
         env: { [UNSIGNED_ENV]: '1' },
+        exists: NOTHING_INSTALLED,
       })
       expect(decision.ok, targetName).toBe(true)
       expect(decision.signed).toBe(false)
@@ -141,7 +175,12 @@ describe('signingDecision', () => {
     const linux = signingDecision({ targetName: 'linux', hostPlatform: 'linux', env: {} })
     expect({ unsigned: linux.unsigned, checksums: linux.checksums }).toEqual({ unsigned: false, checksums: true })
 
-    const unsignedMac = signingDecision({ targetName: 'mac', hostPlatform: 'darwin', env: { [UNSIGNED_ENV]: '1' } })
+    const unsignedMac = signingDecision({
+      targetName: 'mac',
+      hostPlatform: 'darwin',
+      env: { [UNSIGNED_ENV]: '1' },
+      exists: NOTHING_INSTALLED,
+    })
     expect({ unsigned: unsignedMac.unsigned, checksums: unsignedMac.checksums }).toEqual({ unsigned: true, checksums: true })
 
     const signedMac = signingDecision({ targetName: 'mac', hostPlatform: 'darwin', env: CERT })

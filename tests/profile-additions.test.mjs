@@ -107,8 +107,10 @@ describe.skipIf(!assembled)('the rows 0.2.0-rc.2 added', () => {
 
   it('keeps every one of this application’s own rows mounted', async () => {
     // A slot that stopped matching would drop a row rather than fail, so the set is asserted. These
-    // ten cover the visible surface: the settings page, the model layer, the four gateway groups, the
-    // theme picker, the two workspace mutations and this application's policy row.
+    // nine cover the visible surface: the settings page, the model layer, the three gateway groups, the
+    // theme picker, the two workspace mutations and this application's policy row. There were ten until
+    // CLI 0.16.1 deleted the `azure` group — and with it the `./azure` export this row was mounted from,
+    // which is why the row had to be deleted rather than merely skipped.
     const report = await probe()
     for (const id of [
       'qialike-fs-tools',
@@ -117,7 +119,6 @@ describe.skipIf(!assembled)('the rows 0.2.0-rc.2 added', () => {
       'qialike-opencode',
       'qialike-china-gateways',
       'qialike-foreign-gateways',
-      'qialike-azure',
       'qialike-theme',
       'qialike-providers',
       'qialike-brand',

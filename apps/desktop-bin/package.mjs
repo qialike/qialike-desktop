@@ -38,6 +38,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { DIST_DIR, ROOT, requireHostTarget } from './lib/paths.mjs'
 import { pinnedPnpmEntry, pinnedPnpmVersion, shouldShimPnpm, writePnpmShim } from './lib/pnpm-path.mjs'
 import { UNSIGNED_ENV, signingDecision } from './lib/signing.mjs'
+import { verifyWindowsSignatures } from './lib/win-signature.mjs'
 
 /**
  * The electron-builder CLI entry point, resolved through its own manifest.
@@ -275,6 +276,32 @@ if (result.status !== 0) process.exit(result.status ?? 1)
 
 const outputDir = join(DIST_DIR, 'packages')
 const log = (message) => { console.log(`  • ${message}`) }
+
+// VERIFY THE SIGNATURE BEFORE ANY MANIFEST IS WRITTEN. This is the gate `publish.sh` used
+// to only promise: an unsigned Windows artifact that reaches the release host is
+// indistinguishable from a signed one until a user installs it, and Smart App Control
+// refuses it outright. `--dir` is exempt because it produces no installer to publish —
+// it is the intermediate tree a signing-only run works on.
+//
+// ORDERING IS THE REASON IT SITS HERE AND NOT EARLIER. electron-builder signs during
+// packaging, so before this point there is nothing to verify; and `writeChecksums`
+// must not run until after it, or SHA256SUMS would describe bytes nobody checked.
+//
+// THE SKIP IS EXPLICIT, NOT A SILENT PASS. `DSH_DESKTOP_UNSIGNED=1` is the stated
+// opt-out, and the UNSIGNED notice is how a later reader learns these bytes are
+// unendorsed — so the gate stands aside only for that, and says so.
+if (targetName === 'win' && !options.dir) {
+  if (decision.unsigned) {
+    log('signature gate skipped: this build is UNSIGNED by explicit opt-out')
+  } else {
+    const verified = verifyWindowsSignatures({ outputDir, env: process.env })
+    if (!verified.ok) {
+      console.error(`qialike-desktop: ${verified.reason}`)
+      process.exit(1)
+    }
+    for (const file of verified.verified) log(`signature verified: ${file}`)
+  }
+}
 // Both facts come from the decision rather than being re-derived here. An earlier
 // version tested `!decision.signed` for the notice, which is true on Linux — where
 // there is no signature to have lost — and wrote an UNSIGNED file for every build.

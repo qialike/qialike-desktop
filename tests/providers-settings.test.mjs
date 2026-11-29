@@ -150,16 +150,18 @@ describe.skipIf(!assembled)('the providers settings API', () => {
   }, 300_000)
 
   it('shows a gateway route and names the group that holds it', async () => {
+    // `opencode`, not `azure`: CLI 0.16.1 deleted the azure group along with its
+    // `./azure` export, so the row this probe used to exercise no longer exists.
     const { report } = await probe()
-    expect(report.group.rowGroup).toBe('azure')
+    expect(report.group.rowGroup).toBe('opencode')
     expect(report.group.rowGroupDisabled).toBe(true)
     expect(report.group.rowEnabled).toBe(false)
   }, 300_000)
 
   it('honours a group switch at boot', async () => {
-    // `azure: { enabled: false }` in the shared file, applied by the azure row's
-    // own plugin as it mounts — a second control over the same routes, and the one
-    // that outranks this API.
+    // `opencode: { enabled: false }` in the shared file, applied by that group's own
+    // plugin as it mounts — a second control over the same routes, and the one that
+    // outranks this API.
     const { report } = await probe()
     expect(report.group.disabledAtBoot).toBe(true)
   }, 300_000)
@@ -171,7 +173,7 @@ describe.skipIf(!assembled)('the providers settings API', () => {
     // has no way to tell a real success from that one.
     const { report } = await probe()
     expect(report.group.enableOk).toBe(false)
-    expect(report.group.enableMessage).toContain('azure')
+    expect(report.group.enableMessage).toContain('opencode')
     expect(report.group.enableMessage).toContain('enabled')
     expect(report.group.enabledAfter).toBe(false)
   }, 300_000)
@@ -249,7 +251,7 @@ describe.skipIf(!assembled)('the client half reaches the browser', () => {
   })
 
   it('offers a search box over the provider list', () => {
-    // The page lists 62 rows — the builtin, every template and the gateway groups — and the
+    // The page lists every row — the builtin, every template and the gateway groups — and the
     // CLI's own picker has a search field for the same list. This pins that the box exists,
     // that it is labelled for assistive technology, and that it filters on the three things
     // a person remembers: what the provider is called, the config's route id, and the
