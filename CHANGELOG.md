@@ -10,8 +10,13 @@ while that is true a minor bump may carry a breaking change — those are marked
 
 ## [0.9.2] - 2026-11-30
 
+### Changed
+
+- **CLI `0.16.2`** — one more shared build-time patch; the provider layer is unchanged.
+
 ### Fixed
 
+- **A shell command that would kill the app is refused** — the `-match 'qialike'` cleanup matched the Host running it; nothing runs, and the refusal names the argument that gave it away.
 - **A withheld provider stays hidden even when the user also switched it off** — region wins.
 - **Removing a provider deletes its key** — re-adding asks for a new one.
 

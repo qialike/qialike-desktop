@@ -1,27 +1,36 @@
 /**
- * Apply the seven build-time patches to a farm.
+ * Apply the eight build-time patches to a farm.
  *
- * Two of them come from the qialike CLI's `harness-patches/` directory and are
- * imported by path; the other five live in this repository. All seven edit
+ * Three of them come from the qialike CLI's `harness-patches/` directory and are
+ * imported by path; the other five live in this repository. All eight edit
  * **copies in the farm**, never the harness checkout (DESIGN §3 D12).
  *
  * The count here said "five" until 2026-10-12, and by then it had been wrong for
  * two patches' worth of history. It is derived from the `applied[...]`
  * assignments below rather than from memory — those are the registry, and a patch
- * that is registered but uncounted is exactly how this drifted.
+ * that is registered but uncounted is exactly how this drifted. It said "seven"
+ * until the self-kill guard joined, which is the same rule applied again: this
+ * comment is the one place the number is written down without being derived.
  *
  * The Web dist is the one input the farm does not carry, because it is read
  * straight from the checkout's build output. Its half of the `app-scheme` patch
  * is therefore applied by {@link stageWebFrontendSchemed} at the point the
  * runtime tree is assembled, not here.
  *
- * Why the CLI's modules are imported rather than reimplemented: both are already
+ * Why the CLI's modules are imported rather than reimplemented: they are already
  * parameterized to the point of being location-independent — their entry points
- * are `patchDeleteConstraint({root, readFile, writeFile, log})` and
- * `patchPolicyAndHygiene({root, dirs, readFile, writeFile, log})`, they import
- * nothing but `node:fs`, and they resolve their target files from `root`. There
- * is no path or global that ties them to the CLI tree, so a copy here would be
- * pure duplication of two security-relevant edit sets.
+ * are `patchDeleteConstraint({root, readFile, writeFile, log})`,
+ * `patchPolicyAndHygiene({root, dirs, readFile, writeFile, log})` and
+ * `patchNoSelfKill({root, readFile, writeFile, log})`, they import nothing but
+ * `node:fs`, and they resolve their target files from `root`. There is no path or
+ * global that ties them to the CLI tree, so a copy here would be pure duplication
+ * of security-relevant edit sets.
+ *
+ * The self-kill guard needs no desktop-specific constant: it derives the image it
+ * protects from `process.execPath`, which already runs as the wrong thing to kill
+ * in every deployment — `qialike.exe` for the CLI, `qialike-desktop.exe` for this
+ * build's Host (spawned as `spawn(process.execPath, …)` with
+ * `ELECTRON_RUN_AS_NODE=1`), and `electron.exe` in an unpackaged dev run.
  *
  * @module qialike-desktop/apply-patches
  */
@@ -54,6 +63,17 @@ const CLI_PATCH_MODULES = [
     id: 'policy-and-hygiene',
     relativePath: 'apps/tui-bin/harness-patches/policy-and-hygiene.mjs',
     requiredExports: ['patchPolicyAndHygiene'],
+  },
+  {
+    // Refuse a shell command that would kill this process. The command that
+    // motivates it — `Get-Process | Where-Object { $_.ProcessName -match
+    // 'qialike' } | Stop-Process -Force` — is `TerminateProcess` on the host
+    // itself: no exit hook, no `exited` line, no leave from the alternate screen,
+    // so the window is left frozen with a shell prompt painted into it. See the
+    // module; the docs that taught the pattern were corrected alongside it.
+    id: 'no-self-kill',
+    relativePath: 'apps/tui-bin/harness-patches/no-self-kill.mjs',
+    requiredExports: ['patchNoSelfKill'],
   },
 ]
 
@@ -132,6 +152,14 @@ export async function applyHarnessPatches({ farmDir, version, log = () => {} }) 
 
   const policyAndHygiene = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[1])
   applied['policy-and-hygiene'] = policyAndHygiene.patchPolicyAndHygiene({ root: farmDir, log })
+
+  // The shell tools must refuse a command that would kill the process running
+  // them (see the module). No ordering relationship with the others: it edits the
+  // tool packages' `execute()` and their `dshEnv` channel, while they edit sandbox,
+  // policy and client-bundle text. It runs here — before the client-bundle edits —
+  // so a failure in a security-relevant edit reports before one in a cosmetic one.
+  const noSelfKill = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[2])
+  applied['no-self-kill'] = noSelfKill.patchNoSelfKill({ root: farmDir, log })
 
   // The scheme rewrite runs last because it has no ordering relationship with the
   // others: it edits client-bundle text, while they edit sandbox and policy text.

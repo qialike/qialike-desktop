@@ -94,11 +94,13 @@ checkout、或要读由 checkout 生成的文件的套件；`vitest.hygiene.conf
 ## 补丁层
 
 本仓库对上游 checkout 做的所有改动，都由 `apps/desktop-bin/lib/apply-patches.mjs` 应用到**农场副本**上，
-**永不**应用到 checkout。目前有七个补丁，来自两处：
+**永不**应用到 checkout。目前有八个补丁，来自两处：
 
-- **两个是 CLI 自己的**，从它的 `apps/tui-bin/harness-patches/` 按路径 import，好让两个产品以完全相同的
-  方式修改共享引擎，而不是各自留一份会漂移的拷贝。它们是关于受限 token 可触范围、以及由该范围生成的那句
-  提示语的安全相关的一对，**必须一起应用**：后者用一次对前者的活调用来生成那句话。
+- **三个是 CLI 自己的**，从它的 `apps/tui-bin/harness-patches/` 按路径 import，好让两个产品以完全相同的
+  方式修改共享引擎，而不是各自留一份会漂移的拷贝。其中两个是关于受限 token 可触范围、以及由该范围生成的
+  那句提示语的安全相关的一对，**必须一起应用**：后者用一次对前者的活调用来生成那句话。第三个是拒绝杀死
+  宿主进程的 shell 命令，它从 `process.execPath` 推导自己要保护的那个映像，所以不需要按产品配置常量——
+  CLI 里是 `qialike`，这里是 `qialike-desktop`。
 - **五个写在本仓库**：Windows 可写根收窄、应用 scheme、品牌标题、hero 标题，以及会话列表对齐。
 
 **权威的计数与清单是那个模块里的 `applied[...]` 赋值，不是这一段**——那个模块自己的注释早前写着"five"，

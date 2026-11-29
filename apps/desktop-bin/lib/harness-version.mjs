@@ -545,11 +545,38 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  *
  * WHAT THIS APPLICATION STILL DOES NOT DO, deliberately: it does not call `resolveRegion()` itself, and
  * there is no region control on the Models page. A second implementation would be a second answer, and
- * the two would drift. Recorded as a known divergence instead: the CLI's `/models` does not list a
- * withheld row at all, while the settings page lists it tagged "disabled" — closing that gap needs the
- * region decision itself in the browser, which is the duplication just refused.
+ * the two would drift — which is what the page did before 0.9.2: it asked the withdrawal set instead of
+ * the adapter, so a mainland machine listed all 58 routes as enabled while the model layer served 18.
+ * The page now reads the region's own answer (`unscoped() - list()`, snapshotted before the user's hides
+ * are applied) and drops a withheld route rather than greying it, the same answer the CLI's `/models`
+ * gives. `tests/region-scope.test.mjs` holds the page to the adapter in both regions.
+ *
+ * 0.16.2 ADDS ONE BUILD-TIME PATCH MODULE, AND THE PROVIDER LAYER DOES NOT MOVE. Its changelog lists
+ * the shell self-kill guard, the two host-identity keys that ride every model shell call, and two
+ * code-signing documents. Measured rather than assumed: `git diff v0.16.1..v0.16.2` touches nothing
+ * under `packages/qialike-app/` except its own `version`, so all seven provider-layer modules —
+ * `llm.js`, `models.js`, `opencode.js`, `china-gateways.js`, `foreign-gateways.js`, `azure.js`,
+ * `fs-tools.js` — are byte-identical to 0.16.1 and the catalogue this page renders does not move.
+ *
+ * WHAT DOES MOVE IS THE PATCH TABLE, which is why the pin has to be raised for a release that changes
+ * no data this application reads. `apps/tui-bin/harness-patches/no-self-kill.mjs` is new, and
+ * `apps/desktop-bin/lib/apply-patches.mjs` imports it by path the way it already imports
+ * `delete-constraint` and `policy-and-hygiene`; the count in that module's header went from seven to
+ * eight, three of them the CLI's. The guard needs no per-product constant: it derives the image it
+ * protects from `process.execPath` when the tool runs, which is `qialike-desktop.exe` here — the Host
+ * is `spawn(process.execPath, …)` with `ELECTRON_RUN_AS_NODE=1`, the same image as the window — and
+ * `qialike.exe` in the CLI. One module therefore serves both products, and
+ * `tests/no-self-kill-patch.test.mjs` asserts the decision for BOTH images rather than the desktop's
+ * alone: a guard that refused `qialike` here but allowed `qialike-desktop` would pass a CLI-only test
+ * and still let the Host be killed by the cleanup command the docs used to teach.
+ *
+ * THE PIN IS STILL EXACT EQUALITY, for a new reason rather than the usual one. The module is imported
+ * from the checkout at build time, so a checkout left at 0.16.1 has no file to import and the build
+ * stops with that path in the message — the safe direction. What a version string cannot do by itself
+ * is apply the guard to the farm; `applyHarnessPatches` does that, and the test above re-applies the
+ * module's transform to the farm files this build actually assembles when a farm is present.
  */
-export const CLI_VERSION = '0.16.1'
+export const CLI_VERSION = '0.16.2'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {

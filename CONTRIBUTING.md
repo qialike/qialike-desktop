@@ -113,14 +113,16 @@ documents them, including which probes the test suite already covers.
 ## The patch layer
 
 Everything this repository changes in an upstream checkout is applied by
-`apps/desktop-bin/lib/apply-patches.mjs` **to the farm copy**, never to the checkout. There are seven
+`apps/desktop-bin/lib/apply-patches.mjs` **to the farm copy**, never to the checkout. There are eight
 patches, and they come from two places:
 
-- **two are the CLI's own**, read out of its `apps/tui-bin/harness-patches/` and imported by path, so
+- **three are the CLI's own**, read out of its `apps/tui-bin/harness-patches/` and imported by path, so
   that both products edit the shared engine identically instead of each keeping a copy that drifts.
-  They are the security-relevant pair about the confined token's reach and the prompt sentence derived
-  from it, and they must be applied together: the second generates that sentence from a live call to
-  the function the first narrows.
+  Two of them are the security-relevant pair about the confined token's reach and the prompt sentence
+  derived from it, and they must be applied together: the second generates that sentence from a live
+  call to the function the first narrows. The third is the shell self-kill refusal, which derives the
+  image it protects from `process.execPath` and so needs no constant per product — `qialike` in the
+  CLI, `qialike-desktop` here.
 - **five are authored here**: the Windows writable-roots narrowing, the application scheme, the brand
   title, the hero headline, and the session-list parity change.
 

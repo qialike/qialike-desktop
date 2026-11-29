@@ -78,9 +78,11 @@ best-effort commitments, not a contract. We will credit you in the advisory unle
 - the installer and the update path: signature and checksum handling, what the **window** is told
   about a feed (the phase, version and progress only — never the address), and what the application is
   able to install on its own;
-- the **build-time patch layer**. Two of the seven patches are security-relevant — the confined
-  token's reach on Windows, and the `workspace-write` prompt sentence derived from the function
-  another patch narrows — and a patch that silently stopped applying would ship an altered boundary.
+- the **build-time patch layer**. Eight patches are applied while the build assembles its farm, and
+  three of them are security-relevant — the confined token's reach on Windows, the `workspace-write`
+  prompt sentence derived from the function another patch narrows, and the refusal of a shell command
+  that would kill the process running it — and a patch that silently stopped applying would ship an
+  altered boundary.
   It fails the build instead, and a report that it does not is in scope.
 
 **Out of scope:**
