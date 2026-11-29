@@ -575,8 +575,25 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  * stops with that path in the message — the safe direction. What a version string cannot do by itself
  * is apply the guard to the farm; `applyHarnessPatches` does that, and the test above re-applies the
  * module's transform to the farm files this build actually assembles when a farm is present.
+ *
+ * 0.16.3 IS PINNED RATHER THAN 0.16.2, AND THE RE-CHECK WAS MEASURED RATHER THAN ARGUED. The CLI
+ * released it while this version was being assembled, and its tree was already built at 0.16.3, so
+ * pinning 0.16.2 would have meant asking for a rebuild of a checkout that had moved on. What 0.16.3
+ * changes is the CLI's OWN npm self-update: it asks the registry what is newest instead of the release
+ * host, names both versions in the hint, detects an npm install that exits 0 without its platform
+ * package, and stages a Windows update instead of replacing a running `.exe`. None of that is mounted
+ * here — this build mounts `llm`, `models`, `opencode`, `china-gateways`, `foreign-gateways` and
+ * `fs-tools`, never the package root where the hint lives.
+ *
+ * Verified by comparing the 0.16.3 build against the 0.16.2 bytes already staged in `dist/runtime`:
+ * `llm.js`, `models.js`, `opencode.js`, `china-gateways.js`, `foreign-gateways.js`, `theme-plugin.js`,
+ * `fs-tools.js` and `sessions.js` are BYTE-IDENTICAL; only `index.js` differs, by 111 bytes, all of
+ * them the update hint's new wording. The package's `exports` map is identical between the two tags, so
+ * no subpath appeared or disappeared — which is the check whose absence shipped a broken provider row
+ * at 0.16.1. `tests/catalogue-expectation.test.mjs` and `tests/provider-catalogue.test.mjs` resolve
+ * every catalogue member through that map, so a real change here fails by name.
  */
-export const CLI_VERSION = '0.16.2'
+export const CLI_VERSION = '0.16.3'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {

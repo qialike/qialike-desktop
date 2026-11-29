@@ -12,7 +12,7 @@ while that is true a minor bump may carry a breaking change — those are marked
 
 ### Changed
 
-- **CLI `0.16.2`** — one more shared build-time patch; the provider layer is unchanged.
+- **CLI `0.16.3`** — the shell self-kill patch arrives with it; the provider layer is byte-identical.
 
 ### Fixed
 
