@@ -169,6 +169,46 @@ describe('launchApp and stopApp', () => {
     expect(await stopApp(quick.child)).toBe(true)
   })
 
+  /**
+   * `unsetEnv`, because deleting a name from the caller's copy of `process.env` does nothing.
+   *
+   * THE DEFECT THIS PINS. `launchApp` merges `env` over `process.env`, so a variable a probe
+   * removed from its own object arrives anyway. The packaged behaviour probe depends on it: it
+   * clears `LANG`/`LC_ALL`/`LC_MESSAGES` so the machine's language is the only signal, and on a
+   * runner carrying `LANG=en_US.UTF-8` the Simplified-Chinese case was launched as an English
+   * machine — four compliance checks failed against a product that was behaving correctly.
+   */
+  it('removes named variables from the environment it hands the child', async () => {
+    /** Launch node and read back the one variable under test. */
+    const read = async (options) => {
+      const app = launchApp({
+        binary: process.execPath,
+        args: ['-e', `console.log('VALUE=' + JSON.stringify(process.env.QIALIKE_PROBE_ENV))`],
+        ...options,
+      })
+      started.push(app.child)
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const match = /VALUE=(.*)/u.exec(app.log())
+        if (match !== null) return match[1].trim()
+        await sleep(50)
+      }
+      throw new Error('the child never reported its environment')
+    }
+
+    // The name arrives through `env` alone, so this asserts the merge itself.
+    expect(await read({ env: { QIALIKE_PROBE_ENV: 'set' } })).toBe('"set"')
+    // ...and `unsetEnv` wins over it, which is the half that was missing.
+    expect(await read({ env: { QIALIKE_PROBE_ENV: 'set' }, unsetEnv: ['QIALIKE_PROBE_ENV'] }))
+      .toBe('undefined')
+    // A name the caller never set is removed just as well: the leak came from `process.env`.
+    process.env.QIALIKE_PROBE_INHERITED = 'inherited'
+    try {
+      expect(await read({ unsetEnv: ['QIALIKE_PROBE_INHERITED'] })).toBe('undefined')
+    } finally {
+      delete process.env.QIALIKE_PROBE_INHERITED
+    }
+  })
+
   // The same POSIX group property as the test above, from the other side: a killed
   // leader must NOT be read as a dead group. On Windows `groupAlive` answers about the
   // leader, so the distinction this asserts does not exist there; `stopApp`'s safety on

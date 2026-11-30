@@ -87,15 +87,163 @@ export function isHostEvent(value: unknown): value is HostEvent {
 }
 
 /**
+ * The machine's own language answers, as named fields rather than one list.
+ *
+ * NAMED BECAUSE POSITION WAS THE BUG. A flat list was deduplicated by the caller; on a host where
+ * `getLocale` and `getSystemLocale` are the same value (`en-US`) they collapsed into one entry, and the
+ * second slot then held a *preference* — `zh-Hans-CN` — which the promotion treated as the system
+ * locale and scoped an English machine to the mainland catalogue. Measured on the packaged build, which
+ * reported `LANGUAGE=zh_Hans_CN:en_US` on an English host and served 20 routes instead of 60.
+ */
+export interface MachineLanguages {
+  /** The OS interface / resource language — the answer the compliance rule is about. */
+  readonly interfaceLanguage?: string | undefined
+  /** The OS system locale (the language of non-Unicode programs). */
+  readonly systemLocale?: string | undefined
+  /** The user's display-language preference list, in their own order. */
+  readonly preferred?: readonly string[] | undefined
+}
+
+/**
+ * The variables a POSIX locale arrives in — the ones the qialike CLI reads, in this order, before
+ * it falls back to ICU.
+ */
+const POSIX_LOCALE_VARS = ['LC_ALL', 'LC_MESSAGES', 'LANG'] as const
+
+/**
+ * The `LANGUAGE` value that tells the Host what language the MACHINE is in.
+ *
+ * COMPLIANCE, NOT PREFERENCE, AND THE DISTINCTION IS THE WHOLE POINT. The rule this application
+ * must satisfy is: when the computer running it has a Simplified-Chinese system language, foreign
+ * models are not offered. The rule itself is the CLI's (`systemLanguageIsSimplifiedChinese`), and it
+ * is the only implementation — this file does not re-decide anything. What this file does is make
+ * sure that rule receives the machine's actual language instead of an unrelated setting.
+ *
+ * WHY IT DOES NOT, ON ITS OWN. The CLI reads `LC_ALL`/`LC_MESSAGES`/`LANG`, then `LANGUAGE`, and only
+ * then ICU's default locale. A launch from Explorer sets none of the first three, so the answer comes
+ * from ICU — and on Windows ICU follows the *regional format*, not the system's display language.
+ * Those are different settings and they are commonly different values. Measured on the packaged
+ * build: the renderer reported `navigator.languages === ['en-US','zh-Hans-CN']` for a machine whose
+ * regional format is English, which is exactly the shape that would leave a mainland user looking at
+ * a catalogue their compliance rules forbid.
+ *
+ * WHY THE OS INTERFACE LANGUAGE AND NOT THIS APPLICATION'S. Two different things share the word
+ * "interface language" here. The one that matters is the OPERATING SYSTEM's — the MUI/resource language
+ * of Windows, which is a fact about the machine. The other is Settings → Language in this window
+ * (中文 / English), a preference of the reader; it is never consulted, and changing it must not move the
+ * region.
+ *
+ * WHY `LANGUAGE` AND NOT `LANG`. It is the member of that chain that affects message translation only,
+ * and it is consulted only when no POSIX locale is set — so this FILLS A GAP and never overrules a
+ * locale the user launched with. It also cannot disturb the encoding of the shells the agent spawns,
+ * which read `LANG`/`LC_CTYPE` and never this.
+ *
+ * THE JUDGEMENT IS THE INTERFACE LANGUAGE, WHICH IS WHAT THE REQUIREMENT NAMES. A Chinese Windows can
+ * legitimately carry three different answers at once, and the machine this fix was made for does:
+ *
+ *   · UI / MUI language       `zh-CN`                ← 中文界面，只有 zh-CN 语言包
+ *   · regional format (Get-Culture)  `en-US`          ← 英文日期/数字格式
+ *   · preference list         `['en-US','zh-Hans-CN']` ← 英文排在第一位
+ *
+ * The compliance rule is about the language the machine's interface is IN, so `en-US` from the second
+ * and third lines must not decide it. Reading the preference list's first entry — which an earlier
+ * version of this file did — therefore announced that machine as English and offered every foreign
+ * provider.
+ *
+ * WHY THE THREE ANSWERS ARRIVE AS NAMED FIELDS RATHER THAN AS ONE LIST. A flat list plus "promote one of
+ * the first two entries" was wrong in a way that shipped and had to be measured: the caller deduplicated
+ * it, on this English host `getLocale` and `getSystemLocale` are both `en-US` so they collapsed to one
+ * entry, and the SECOND slot then held a *preference* (`zh-Hans-CN`) which was promoted — scoping an
+ * English machine to the mainland catalogue. Named fields make that mistake impossible: only
+ * `interfaceLanguage` and `systemLocale` can be promoted, and a preference can never occupy one of
+ * those slots.
+ *
+ * @param base - the environment the Host would otherwise inherit.
+ * @param machine - the machine's own answers (see {@link MachineLanguages}).
+ * @returns the value to set, or undefined when nothing should be written.
+ */
+function systemLanguageOf(base: NodeJS.ProcessEnv, machine: MachineLanguages | undefined): string | undefined {
+  // An environment that already names a locale wins: it is both what the CLI would otherwise read and
+  // what the renderer is already following, so overriding it would create a second answer.
+  const named = [...POSIX_LOCALE_VARS, 'LANGUAGE'].some((name) => (base[name] ?? '').trim().length > 0)
+  if (named) return undefined
+  const given = [
+    machine?.interfaceLanguage,
+    machine?.systemLocale,
+    ...(machine?.preferred ?? []),
+  ].filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+  if (given.length === 0) return undefined
+  // Only the two answers that describe the MACHINE are eligible; the preference order is not.
+  const uiSignals = [machine?.interfaceLanguage, machine?.systemLocale]
+    .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+  const promoted = uiSignals.find((tag) => isSimplifiedChinese(tag))
+  const ordered = promoted === undefined ? given : [promoted, ...given.filter((tag) => tag !== promoted)]
+  // BCP 47 to the underscore form this variable is conventionally written in (`zh-Hant-TW` →
+  // `zh_Hant_TW`). The CLI parses either, so this is for the environment's other readers.
+  return [...new Set(ordered.map((tag) => tag.replace(/-/gu, '_')))].join(':')
+}
+
+/**
+ * Whether a BCP 47 tag names Simplified Chinese.
+ *
+ * THIS IS THE CLI'S TABLE, AND IT IS HERE FOR ONE NARROW REASON: choosing which of the machine's own
+ * answers to surface first, not deciding the region. The CLI's `isSimplifiedChinese` is not exported,
+ * and the alternative — handing the CLI a list whose first entry might be the *format* language — is
+ * the defect this function exists to prevent.
+ *
+ * The rules, matching the CLI: the language subtag must be `zh`; an explicit script wins (`Hans` yes,
+ * `Hant` no); a Traditional region (`tw` / `hk` / `mo`) says no; a Simplified region (`cn` / `sg` /
+ * `my`) says yes; and a bare `zh` with neither counts as Simplified, which is the CLI's own default.
+ *
+ * @param tag - a BCP 47 tag, in either separator style.
+ * @returns whether the tag is Simplified Chinese.
+ */
+function isSimplifiedChinese(tag: string): boolean {
+  const parts = tag.trim().toLowerCase().replace(/_/gu, '-').split('-').filter((part) => part.length > 0)
+  if (parts[0] !== 'zh') return false
+  if (parts.some((part) => part === 'hans')) return true
+  if (parts.some((part) => part === 'hant')) return false
+  const region = parts.slice(1).find((part) => /^[a-z]{2}$/u.test(part))
+  if (region === undefined) return true
+  if (['tw', 'hk', 'mo'].includes(region)) return false
+  return ['cn', 'sg', 'my'].includes(region)
+}
+
+/**
  * The environment the Host runs with.
  *
  * `ELECTRON_RUN_AS_NODE=1` is what turns the Electron binary into a Node
  * process; without it the child would try to open a window. The variable is
  * removed from the *renderer's* environment by Electron itself, so it cannot be
  * inherited by anything the agent later spawns.
+ *
+ * The machine's language is passed on for the reason {@link systemLanguageOf} records: the region
+ * rule is the CLI's, and it can only be right if the language it reads is the machine's. The shared
+ * `region` key in `qialike.json` still outranks it — that is the CLI's own precedence and this file
+ * does not change it — so a machine the rule gets wrong is corrected in the settings page, in the
+ * file, or in the terminal.
+ *
+ * @param base - the environment to inherit.
+ * @param machine - the machine's own answers (see {@link MachineLanguages}).
  */
-export function hostEnvironment(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...base, ELECTRON_RUN_AS_NODE: '1' }
+export function hostEnvironment(base: NodeJS.ProcessEnv = process.env, machine?: MachineLanguages): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, ELECTRON_RUN_AS_NODE: '1' }
+  const language = systemLanguageOf(base, machine)
+  if (language !== undefined) env.LANGUAGE = language
+  // THE SHELL'S OWN ANSWER, FOR THE NEXT TIME THIS GOES WRONG. A machine whose interface language is
+  // Chinese but which is not scoped is a question about which signal was surfaced, and that question
+  // could previously only be answered by rebuilding with a print. Reported as the three named answers,
+  // so a reader can see which one was there — including which one was ABSENT, which a flat list of
+  // surviving tags cannot show. Reported, never consulted.
+  if (machine !== undefined) {
+    const parts = [
+      `interface=${machine.interfaceLanguage ?? ''}`,
+      `system=${machine.systemLocale ?? ''}`,
+      `preferred=${(machine.preferred ?? []).join('/')}`,
+    ]
+    env.QIALIKE_SHELL_LOCALES = parts.join(' ')
+  }
+  return env
 }
 
 /**
@@ -184,6 +332,8 @@ export interface HostExit {
  * @param options.paths - resolved application paths.
  * @param options.port - bind port; 0 lets the OS choose.
  * @param options.env - environment overrides, for development.
+ * @param options.machine - the machine's own language answers; see `MachineLanguages`.
+ *   Handed to the Host so the region rule reads the language of the MACHINE; see `systemLanguageOf`.
  * @param options.onExit - called when the Host exits *after* readiness, including
  *   on an intentional stop, so the caller can tell the two apart and report only
  *   what it should. See `HostExit`.
@@ -195,6 +345,7 @@ export async function startHost(options: {
   profile: string
   port: number
   env?: NodeJS.ProcessEnv
+  machine?: MachineLanguages
   readyTimeoutMs?: number
   onExit?: (exit: HostExit) => void
 }): Promise<DesktopHost> {
@@ -207,7 +358,7 @@ export async function startHost(options: {
     '--bundles', PROFILE_BUNDLES.join(','),
   ], {
     cwd: options.profile,
-    env: hostEnvironment(options.env ?? process.env),
+    env: hostEnvironment(options.env ?? process.env, options.machine),
     // `ipc` is the channel the readiness message and control messages use.
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   })
@@ -384,3 +535,4 @@ async function stopHost(child: ChildProcess, options: StopOptions = {}): Promise
     child.once('exit', () => { clearTimeout(timer); resolve() })
   })
 }
+

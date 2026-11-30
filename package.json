@@ -28,6 +28,7 @@
     "build:packages": "tsc -b packages/qialike-desktop-app packages/qialike-desktop-providers packages/qialike-desktop-brand apps/desktop-host apps/desktop",
     "gates": "node apps/desktop-bin/gates/run-all.mjs",
     "start:desktop": "node apps/desktop-bin/start.mjs",
+    "verify:app": "node apps/desktop-bin/lib/packaged-behaviour-probe.mjs",
     "test": "vitest run",
     "test:hygiene": "vitest run --config vitest.hygiene.config.mjs",
     "test:boot": "vitest run tests/profile-boot.test.mjs",

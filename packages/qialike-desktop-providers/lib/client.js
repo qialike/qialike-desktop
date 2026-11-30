@@ -76,7 +76,10 @@ window.__ModuleLoader__.load({
       'keyMissingTag': 'no key',
       'editProvider': 'Edit',
       'remove': 'Remove',
+      'removeHint': 'Removes the provider and the API key stored for it.',
       'reset': 'Reset to shipped',
+      'clearKey': 'Delete key',
+      'clearKeyHint': 'Deletes the saved API key. Add the provider again to enter a new one.',
       'cancel': 'Cancel',
       'save': 'Save',
       'saving': 'Saving…',
@@ -108,8 +111,10 @@ window.__ModuleLoader__.load({
       'modelIdsHint': 'One id per line. Leave empty to use the endpoint catalog.',
       'remountOk': 'Saved to qialike.json and reloaded.',
       'remountNo': 'Saved to qialike.json. Restart the app to apply.',
+      'keyRemoved': 'The provider was removed and its saved API key deleted.',
+      'keyNotRemoved': 'The provider was removed. No saved key was deleted.',
+      'envKeyKept': 'The provider was removed. Its key comes from an environment variable, so it was left alone.',
       'empty': 'No providers.',
-      'configAt': 'Configuration file',
       'welcomeTitle': 'Welcome to qialike',
       'welcomeIntro': 'Connect a model provider to start. Your key is stored by the host, in the same credential file the qialike CLI uses.',
       'welcomeProvider': 'Provider',
@@ -150,7 +155,10 @@ window.__ModuleLoader__.load({
       'keyMissingTag': '无密钥',
       'editProvider': '编辑',
       'remove': '删除',
+      'removeHint': '移除该 provider，同时删除为它保存的 API 密钥。',
       'reset': '恢复出厂',
+      'clearKey': '删除密钥',
+      'clearKeyHint': '删除已保存的 API 密钥；需要时再通过“添加 provider”重新输入。',
       'cancel': '取消',
       'save': '保存',
       'saving': '保存中…',
@@ -182,8 +190,10 @@ window.__ModuleLoader__.load({
       'modelIdsHint': '每行一个 id。留空则使用接口返回的目录。',
       'remountOk': '已写入 qialike.json 并重新加载。',
       'remountNo': '已写入 qialike.json。重启应用后生效。',
+      'keyRemoved': '已移除该 provider，并删除其已保存的 API 密钥。',
+      'keyNotRemoved': '已移除该 provider，但没有已保存的密钥可删除。',
+      'envKeyKept': '已移除该 provider。它的密钥来自环境变量，此处未做改动。',
       'empty': '没有 provider。',
-      'configAt': '配置文件',
       'welcomeTitle': '欢迎使用 qialike',
       'welcomeIntro': '连接一个模型服务即可开始。密钥由宿主保存，与 qialike CLI 使用同一份凭据文件。',
       'welcomeProvider': '服务商',
@@ -294,7 +304,6 @@ window.__ModuleLoader__.load({
       },
       error: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' },
       notice: { ...muted, fontSize: '12px' },
-      path: { fontFamily: 'var(--dsw-font-mono)', fontSize: '11px' },
       overlay: {
         position: 'fixed', inset: 0, zIndex: 1000, display: 'flex',
         alignItems: 'center', justifyContent: 'center', padding: '24px',
@@ -446,7 +455,15 @@ window.__ModuleLoader__.load({
             kind: 'info',
             text: body.op === 'discover'
               ? t('discovered')(result.discovered, result.models.length, result.filtered)
-              : (result.remounted === true ? t('remountOk') : t('remountNo')),
+              // A REMOVAL SAYS WHAT WENT WITH IT. The row disappears either way, so the notice is
+              // the only place the fate of the credential can be reported — and on a machine where
+              // the key comes from the environment, "deleted" would be a claim this page cannot
+              // make good on.
+              : body.op === 'remove' || body.op === 'clearKey'
+                ? (result.keyRemoved === true
+                  ? t('keyRemoved')
+                  : result.envKey === true ? t('envKeyKept') : t('keyNotRemoved'))
+                : (result.remounted === true ? t('remountOk') : t('remountNo')),
           })
           if (body.op !== 'discover') load()
           return result
@@ -457,6 +474,28 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }, [load, t])
+
+      /**
+       * The model list a row's editor starts from.
+       *
+       * NEVER THE EMPTY STRING, which is what it used to be, and the omission was not cosmetic.
+       * Saving an edit wrote a profile with no model list, and the CLI treats a profile whose
+       * models differ from its template's as THE USER'S OWN ENDPOINT (`isHandConfigured`) — which
+       * exempts the route from the region rule. Measured on a mainland boot: saving `openai` from
+       * this form with an empty list answered `ok: true` and the route was served, while the same
+       * save carrying the template's list was refused as withheld. The field can still be
+       * emptied on purpose, and still means "use whatever the endpoint reports"; it is just no
+       * longer what an untouched form says.
+       *
+       * THE PROFILE'S OWN LIST WINS WHEN IT HAS ONE. `declaredModels` is absent for a row that
+       * resolves to its template, and then the template's list is the right answer.
+       */
+      const modelIdsOf = React.useCallback((row) => {
+        if (Array.isArray(row.declaredModels)) return row.declaredModels
+        const templates = state.status === 'ready' && Array.isArray(state.data.templates) ? state.data.templates : []
+        const template = templates.find((item) => item.route === row.route)
+        return (template?.models ?? []).map((model) => model.id)
+      }, [state])
 
       /** Open the editor for one route, or a blank draft when none is given. */
       const edit = React.useCallback((row) => {
@@ -469,11 +508,11 @@ window.__ModuleLoader__.load({
             baseURL: row.baseURL,
             api: row.api,
             apiKeyEnv: row.apiKeyEnv ?? '',
-            models: '',
+            models: modelIdsOf(row).join('\n'),
             key: '',
             source: row.source,
           })
-      }, [])
+      }, [modelIdsOf])
 
       /**
        * Open the form for a route taken from the catalogue, prefilled from its template.
@@ -539,17 +578,37 @@ window.__ModuleLoader__.load({
           catalogue
             ? h('button', { style: styles.button, onClick: () => { chooseFrom(row) } }, t('choose'))
             : h('button', { style: styles.button, onClick: () => { edit(row) } }, t('editProvider')),
-          catalogue || !(row.source === 'builtin' || row.source === 'configured')
+          catalogue || !(row.hasProfile === true)
             ? null
             : h('button', {
               style: styles.button,
               disabled: busy,
+              title: row.source === 'builtin' ? undefined : t('removeHint'),
               onClick: async () => {
                 await post(row.source === 'builtin'
                   ? { op: 'reset', route: row.route }
                   : { op: 'remove', route: row.route })
               },
             }, row.source === 'builtin' ? t('reset') : t('remove')),
+          // THE KEY A ROW HAS BUT NO PROFILE OWNS. This used to be the unmovable case: a key can be
+          // set without a profile — the first-run overlay does exactly that, and so does the CLI's
+          // `/models` — and such a row is `template`, which the control above never covered. It
+          // showed "key set" in the list with Edit as its only action, so a provider could be given
+          // a key and then never be rid of it (measured on the shipped build: `setKey` on
+          // `moonshotai-cn` reported source `template`, enabled, key set).
+          //
+          // AND IT IS HIDDEN WHERE `remove` ALREADY SAYS IT. For a configured route the delete
+          // button takes the key with it, so two controls doing one thing would only invite the
+          // question of which one to press. A built-in row keeps both: `reset` restores the shipped
+          // profile and deliberately keeps the key.
+          catalogue || row.keyConfigured !== true || (row.hasProfile === true && row.source !== 'builtin')
+            ? null
+            : h('button', {
+              style: styles.button,
+              disabled: busy,
+              title: t('clearKeyHint'),
+              onClick: async () => { await post({ op: 'clearKey', route: row.route }) },
+            }, t('clearKey')),
           catalogue || isBee || row.source === 'builtin'
             ? null
             : h('button', {
@@ -596,7 +655,11 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: styles.section },
         h('p', { style: styles.intro }, t('intro')),
-        h('p', { style: styles.hint }, `${t('configAt')}: `, h('span', { style: styles.path }, data.configPath)),
+        // NO CONFIGURATION-FILE LINE, AND NO REGION SENTENCE. The path was here so a reader could find
+        // qialike.json for themselves, and the sentence beside it named `region` as the key that
+        // decides the catalogue. Both are gone by request: the page is a list of providers, not a
+        // pointer at a file. The region is still set that way — the CLI reads `region` from the shared
+        // file on every launch — it is simply not advertised here any more.
 
         draft === undefined
           ? h('div', { style: styles.bar },
@@ -844,6 +907,14 @@ window.__ModuleLoader__.load({
 
     /**
      * Register the dictionaries and the settings page.
+     *
+     * TWO DICTIONARIES, AND THE LIST IS CLOSED. This product has exactly two interface languages —
+     * 中文 and English — and nothing about the region may become a third: region decides which
+     * providers may be used, and the language the interface is read in is a different question with
+     * a different answer. Registering another dictionary would also add an entry to the Language row,
+     * because that row lists the locales a package offers — so `tests/providers-settings.test.mjs`
+     * pins this register call at two entries.
+     *
      * @param ctx - the client root context.
      */
     function apply(ctx) {

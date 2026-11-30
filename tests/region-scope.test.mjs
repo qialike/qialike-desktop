@@ -146,6 +146,68 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
     expect(page.absent).toEqual([])
   }, 300_000)
 
+  /**
+   * THE COMPLIANCE RULE, IN THE THREE CATEGORIES THE PRODUCT STATES IT BY.
+   *
+   * The requirement: on a machine whose system language is Simplified Chinese, foreign models are
+   * not offered, and "foreign" means exactly three things — an endpoint that is not a mainland
+   * server; a foreign relay; and a mainland relay whose catalogue carries foreign models. Those
+   * providers must not appear in the provider list at all.
+   *
+   * THE DEFINITION IS THE CLI'S, AND THIS SUITE DOES NOT RESTATE IT. What it asserts is that the
+   * CLI's own answer (`unscoped() - list()`, reported as `withheld` with each route's endpoint)
+   * covers all three categories and that the page shows none of them. An endpoint-based rule and a
+   * catalogue-based rule would both pass a "no openai" test; only the third category distinguishes
+   * them, which is why `qiniu-ai` carries the weight below.
+   */
+  it('withholds exactly the three categories the compliance rule names, in the list and on the page', async () => {
+    const report = await boot('cn')
+    const withheldRoutes = report.withheld.map((entry) => entry.route)
+    const byRoute = new Map(report.withheld.map((entry) => [entry.route, entry]))
+
+    // ① AN ENDPOINT THAT IS NOT A MAINLAND SERVER. Foreign vendors' own APIs.
+    for (const route of ['openai', 'anthropic', 'google', 'mistral', 'xai', 'meta']) {
+      expect(withheldRoutes, `${route} is served from outside the mainland`).toContain(route)
+      expect(byRoute.get(route).host, `${route}'s endpoint`).not.toMatch(/\.cn$/u)
+    }
+
+    // ② A FOREIGN RELAY — a gateway hosted abroad, regardless of which models it resells.
+    for (const route of ['openrouter', 'together', 'vercel-ai-gateway', 'huggingface']) {
+      expect(withheldRoutes, `${route} is a foreign relay`).toContain(route)
+    }
+
+    // ③ A MAINLAND RELAY THAT CARRIES FOREIGN MODELS, withheld WHOLE. This is the category that
+    // proves the rule is not merely "check the hostname": qiniu-ai's endpoint is a mainland one
+    // (api.qnaigc.com), and it is withheld anyway because its catalogue resells foreign models
+    // (`openai/gpt-5`, `x-ai/grok-4-fast`, …) — while a mainland relay with only domestic models is
+    // kept. Asserting the host is what separates this from ①/② rather than restating the rule.
+    const qiniu = byRoute.get('qiniu-ai')
+    expect(qiniu, 'qiniu-ai is a mainland relay with foreign models').toBeDefined()
+    expect(qiniu.host).toBe('api.qnaigc.com')
+    expect(withheldRoutes, 'a domestic-only mainland endpoint must survive').not.toContain('siliconflow-cn')
+    expect(withheldRoutes, 'a domestic-only mainland endpoint must survive').not.toContain('moonshotai-cn')
+
+    // AND THE COMPLIANCE REQUIREMENT ITSELF: none of the withheld routes is on the page — not as an
+    // enabled row, and not as a greyed-out one the user could try to switch on.
+    for (const route of withheldRoutes) {
+      expect(report.page.listed, `${route} appears in the provider list`).not.toContain(route)
+    }
+    // The rule has to be doing real work, or "nothing withheld" would satisfy the loop above.
+    expect(withheldRoutes.length).toBeGreaterThan(30)
+  }, 300_000)
+
+  it('applies that rule only to a Simplified-Chinese machine, leaving every other one whole', async () => {
+    // THE OTHER HALF OF THE COMPLIANCE SENTENCE. A build that withheld these routes everywhere would
+    // pass the assertions above and break every user outside the mainland. The `global` boot is the
+    // control, and it names the same three categories.
+    const global = await boot('global')
+    for (const route of ['openai', 'anthropic', 'google', 'openrouter', 'together', 'qiniu-ai']) {
+      expect(global.registered, `${route} must be served outside the mainland`).toContain(route)
+      expect(global.page.listed, `${route} must be listed outside the mainland`).toContain(route)
+    }
+    expect(global.withheld).toEqual([])
+  }, 300_000)
+
   it('keeps a region-withheld route off the list even when the user also switched it off', async () => {
     // THE OVERLAP THAT USED TO LEAK. `hidden_providers` is one flat set from this side, and a
     // withheld route that is also named there used to be reported as "you turned this off" — so
@@ -199,22 +261,26 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
   }, 300_000)
 
   /**
-   * Boot with `QIALIKE_REGION` unset, letting the SYSTEM LANGUAGE decide.
+   * Boot with `QIALIKE_REGION` unset, letting the shared file and the SYSTEM LANGUAGE decide.
    *
    * `language` is the value the CLI reads as an interface language. The three variables it
    * consults before `Intl` are cleared so exactly one of them is in play, which is what makes
    * the case mean the same thing on a Chinese laptop and an English CI box.
    *
+   * `configRegion` is the `region` key the throwaway home starts with — omitted for the "no key"
+   * case, which is the state a fresh install is in.
+   *
    * @param locale - a POSIX locale, e.g. `zh_CN.UTF-8`.
+   * @param configRegion - `'cn'` / `'global'` to seed the file, or undefined for no key at all.
    * @returns the probe's report.
    */
-  const bootLocale = (locale) => {
+  const bootLocale = (locale, configRegion) => {
     const env = { ...process.env, LANG: locale }
     delete env.LC_ALL
     delete env.LC_MESSAGES
     delete env.LANGUAGE
     delete env.QIALIKE_REGION
-    return boot('auto', undefined, undefined, env)
+    return boot('auto', configRegion, undefined, env)
   }
 
   it('decides from the system language when nothing overrides it', async () => {
@@ -252,5 +318,128 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
       expect(report.registered, `${name} should keep the whole catalogue`).toEqual(global.registered)
       expect(report.registered, `${name} should keep openai`).toContain('openai')
     }
+  }, 300_000)
+
+  /**
+   * THE PRECEDENCE, AS A MATRIX: `region` in the file wins; with no key, the machine's language decides.
+   *
+   * The two requirements this pins, in the words they were given:
+   *
+   *   1. `region: cn` → only compliant providers, WHATEVER the machine language is. The two cases
+   *      below are the ones that would otherwise be wrong: an English or Traditional-Chinese machine
+   *      whose file asks for the mainland catalogue must still get the mainland catalogue. A rule
+   *      that let the language win would show forty providers whose compliance state contradicts the
+   *      one thing the file exists to state.
+   *   2. `region: global` → everything, whatever the machine language is. Including a Simplified-
+   *      Chinese machine: the key is the escape hatch, and a language rule that overrode it would
+   *      remove the only documented way out.
+   *   3. NO KEY → the machine's language decides, which is the CLI's own fallback and the state a
+   *      fresh install is in. Simplified Chinese scopes; everything else — Traditional Chinese
+   *      included — keeps the whole catalogue.
+   *
+   * The machine language is passed as `LANG`, which is what the CLI reads first, so each row is one
+   * variable and nothing else. Every row also asserts the PAGE, not only the adapter: a provider
+   * that is withheld from the model layer but still printed in the list is the defect this whole
+   * area exists to prevent.
+   */
+  it('gives the config file priority over the machine language, in both directions', async () => {
+    // ① `cn` + a NON-Chinese machine: the file wins.
+    const [cnEnglish, cnTraditional] = await Promise.all([
+      bootLocale('en_US.UTF-8', 'cn'),
+      bootLocale('zh_TW.UTF-8', 'cn'),
+    ])
+    for (const [name, report] of [['en_US', cnEnglish], ['zh_TW', cnTraditional]]) {
+      expect(report.registered, `region:cn must scope a ${name} machine`).not.toContain('openai')
+      expect(report.registered, `region:cn must withhold the mainland relay that resells foreign models (${name})`)
+        .not.toContain('qiniu-ai')
+      expect(report.registered, `region:cn must keep the domestic endpoints (${name})`).toContain('alibaba-cn')
+      expect(report.page.listed, `region:cn must not list a foreign row to a ${name} machine`)
+        .not.toContain('openai')
+    }
+
+    // ② `global` + a SIMPLIFIED-CHINESE machine: the file wins again, which is what makes the key an
+    // escape hatch rather than a suggestion.
+    const globalChinese = await bootLocale('zh_CN.UTF-8', 'global')
+    expect(globalChinese.registered).toContain('openai')
+    expect(globalChinese.registered).toContain('qiniu-ai')
+    expect(globalChinese.page.listed).toContain('openai')
+
+    // ③ NO key: the machine's language decides. Simplified Chinese scopes, Traditional does not.
+    const noKeyChinese = await bootLocale('zh_CN.UTF-8')
+    const noKeyTraditional = await bootLocale('zh_TW.UTF-8')
+    expect(noKeyChinese.registered).not.toContain('openai')
+    expect(noKeyChinese.page.listed).not.toContain('openai')
+    expect(noKeyTraditional.registered).toContain('openai')
+    expect(noKeyTraditional.page.listed).toContain('openai')
+    // `zh_TW` is not a corner case to be folded into `zh`: the script/region subtag is what the rule
+    // reads, and treating every `zh` as mainland would take the catalogue away from those readers.
+    expect(noKeyTraditional.registered.length).toBeGreaterThan(noKeyChinese.registered.length)
+  }, 300_000)
+
+  /**
+   * THE SPELLING TABLE, CHECKED AGAINST THE CLI'S OWN DECISION — NOT AGAINST A COPY OF IT.
+   *
+   * The CLI accepts `china` / `mainland` as well as `cn`, and `intl` / `world` as well as `global`,
+   * trimmed and case-insensitive. Anything else is IGNORED and the region falls through to the next
+   * source, which for a key in the file means the machine language. That table is not exported by
+   * the CLI, so this application restates it to be able to say what the file asks for — and a
+   * restated table can drift.
+   *
+   * SO THE ASSERTION IS BEHAVIOURAL. For each spelling, the payload's `override` is compared with
+   * what the model layer ACTUALLY did: `override: 'cn'` must coincide with a scoped catalogue,
+   * `override: 'global'` with a full one, and `override: undefined` with whatever the machine
+   * language alone would produce. A spelling this application honours but the CLI ignores (or the
+   * reverse) fails here, and the failure names the spelling.
+   *
+   * Both languages are exercised for the unrecognised values, because "falls back" has two different
+   * meanings and only running both shows which one is in play.
+   */
+  it('parses every region spelling exactly as the CLI does, aliases and typos included', async () => {
+    const SPELLINGS = [
+      // The canonical pair.
+      { value: 'cn', means: 'cn', machine: 'en_US.UTF-8' },
+      { value: 'global', means: 'global', machine: 'zh_CN.UTF-8' },
+      // The aliases, in the cases and whitespace a hand edit actually produces.
+      { value: 'CN', means: 'cn', machine: 'en_US.UTF-8' },
+      { value: ' Cn ', means: 'cn', machine: 'en_US.UTF-8' },
+      { value: 'china', means: 'cn', machine: 'en_US.UTF-8' },
+      { value: 'mainland', means: 'cn', machine: 'en_US.UTF-8' },
+      { value: 'GLOBAL', means: 'global', machine: 'zh_CN.UTF-8' },
+      { value: 'intl', means: 'global', machine: 'zh_CN.UTF-8' },
+      { value: 'world', means: 'global', machine: 'zh_CN.UTF-8' },
+      // Values the CLI does NOT recognise: no override, the machine language decides.
+      { value: 'mars', means: undefined, machine: 'zh_CN.UTF-8' },
+      { value: 'mars', means: undefined, machine: 'en_US.UTF-8' },
+      { value: 'zh', means: undefined, machine: 'zh_CN.UTF-8' },
+      { value: 'cn-north', means: undefined, machine: 'zh_CN.UTF-8' },
+      { value: '1', means: undefined, machine: 'en_US.UTF-8' },
+    ]
+
+    // The two references the expectations are phrased against: what a scoped boot and a full boot
+    // look like, so a CLI that changes the catalogue size does not move this test.
+    const [scopedReference, fullReference] = await Promise.all([boot('cn'), boot('global')])
+    const looksScoped = (report) => report.registered.length === scopedReference.registered.length
+    const looksFull = (report) => report.registered.length === fullReference.registered.length
+
+    const reports = await Promise.all(SPELLINGS.map((entry) => bootLocale(entry.machine, entry.value)))
+    SPELLINGS.forEach((entry, index) => {
+      const report = reports[index]
+      const label = `region:${JSON.stringify(entry.value)} on a ${entry.machine} machine`
+      // The payload's answer for the file's value must equal what the CLI's table says it means.
+      expect(report.region?.override, `${label}: the payload misreports the spelling`).toBe(entry.means)
+      // ...and the catalogue must be the one that answer implies.
+      const expected = entry.means ?? (entry.machine.startsWith('zh_CN') ? 'cn' : 'global')
+      if (expected === 'cn') {
+        expect(looksScoped(report), `${label}: expected the scoped catalogue`).toBe(true)
+        expect(report.registered, `${label}: a foreign route survived`).not.toContain('openai')
+      } else {
+        expect(looksFull(report), `${label}: expected the whole catalogue`).toBe(true)
+        expect(report.registered, `${label}: a foreign route is missing`).toContain('openai')
+      }
+      // An unrecognised value must leave the page agreeing with the model layer, whichever way the
+      // fallback went — that is the half a payload-only assertion cannot see.
+      expect(report.page.listed.includes('openai'), `${label}: the list contradicts the rule`)
+        .toBe(expected === 'global')
+    })
   }, 300_000)
 })

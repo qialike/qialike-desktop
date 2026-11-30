@@ -68,6 +68,7 @@ pnpm run gates            # the three build gates
 pnpm test
 pnpm run typecheck
 pnpm run package:linux    # AppImage + deb into dist/packages/ (package:mac / package:win elsewhere)
+pnpm run verify:app <appBinary|AppImage>   # check a built artifact through its own window
 ```
 
 **Nothing reads `.env.local` automatically** — load it into the shell (`set -a; . ./.env.local; set +a`)
@@ -94,6 +95,7 @@ be cross-produced: `package:mac` off macOS fails by policy, not by accident.
 | `pnpm run typecheck` | Type-checks the workspace |
 | `pnpm run gates` | Three build gates: the shared UI is not forked, the profile bundles are complete, the runtime tree is what it claims to be |
 | `pnpm run test:boot` | The profile-boot path on its own |
+| `pnpm run verify:app <appBinary\|AppImage>` | Drives a built artifact's own window: the region, the key-only removal and the two-language menu, as the user meets them |
 
 The gates are worth understanding rather than treating as a formality: the ways a composed runtime
 tree can be wrong are exactly the ways that still look fine.
@@ -105,15 +107,18 @@ are reproducible from a fresh clone after `pnpm install` and `pnpm run build:pac
 anchors, theme tokens, the farm, the assembled runtime tree and anything needing a packaged artifact
 are **not** checked there.
 
-Further verification — the release chain, and the probes that need a real window — is driven by
-scripts that live **outside this repository**, beside it in `scripts/desktop/`. They are deliberately
-not in version control: they are this machine's tooling, not the product. The development guide
-documents them, including which probes the test suite already covers.
+Further verification — the release chain, and most of the probes — is driven by scripts that live
+**outside this repository**, beside it in `scripts/desktop/`. They are deliberately not in version
+control: they are this machine's tooling, not the product. **One probe is in the repository**, because
+it is the only form of check that would have caught the last three shipped defects:
+`apps/desktop-bin/lib/packaged-behaviour-probe.mjs` (`pnpm run verify:app`) drives an unpacked build's
+own renderer and HTTP route and asserts the region, the key-only removal and the interface-language
+behaviours. It needs a packaged artifact, so CI does not run it.
 
 ## The patch layer
 
 Everything this repository changes in an upstream checkout is applied by
-`apps/desktop-bin/lib/apply-patches.mjs` **to the farm copy**, never to the checkout. There are eight
+`apps/desktop-bin/lib/apply-patches.mjs` **to the farm copy**, never to the checkout. There are twelve
 patches, and they come from two places:
 
 - **three are the CLI's own**, read out of its `apps/tui-bin/harness-patches/` and imported by path, so
@@ -123,8 +128,10 @@ patches, and they come from two places:
   call to the function the first narrows. The third is the shell self-kill refusal, which derives the
   image it protects from `process.execPath` and so needs no constant per product — `qialike` in the
   CLI, `qialike-desktop` here.
-- **five are authored here**: the Windows writable-roots narrowing, the application scheme, the brand
-  title, the hero headline, and the session-list parity change.
+- **nine are authored here**: the Windows writable-roots narrowing, the application scheme, the brand
+  title, the hero headline, the session-list parity change, the model-catalogue eager load, the office
+  engine message, the product version string, and the interface-language trim — which keeps the
+  Language menu to the two languages this product has text for.
 
 The count and the list are the `applied[...]` assignments in that module, not this paragraph — an
 earlier version of that module's own header said "five" and had been wrong for two patches' worth of

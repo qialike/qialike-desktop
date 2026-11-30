@@ -132,12 +132,42 @@ try {
   const cookie = raw.slice(0, raw.indexOf(';'))
   const listed = await (await fetch(`${origin}/api/qialike/providers`, { headers: { cookie } })).json()
 
+  // THE REGION'S OWN ANSWER, as the CLI states it: `unscoped()` minus `list()`. Reported with each
+  // route's endpoint so a reader can see WHICH of the three compliance categories a withheld route
+  // falls into — a foreign endpoint, a foreign relay, or a mainland relay that resells foreign
+  // models — without this probe deciding any of them. The decision is the CLI's; this is evidence.
+  const unscoped = service?.unscoped?.() ?? []
+  const listedInService = new Set((service?.list() ?? []).map((template) => template.route))
+  const withheldRoutes = unscoped
+    .map((template) => template.route)
+    .filter((route) => !listedInService.has(route))
+  const endpointOf = new Map(unscoped.map((template) => [template.route, template.baseURL ?? '']))
+  const withheld = withheldRoutes.map((route) => {
+    const baseURL = endpointOf.get(route) ?? ''
+    let host = ''
+    try {
+      host = new URL(baseURL).hostname
+    } catch {
+      host = ''
+    }
+    return { route, baseURL, host }
+  })
+
   process.stdout.write(`__REPORT__${JSON.stringify({
     requested: { env: region, config: configRegion ?? null },
     registered,
     hidden: service === undefined ? null : service.hiddenRoutes(),
+    // WHAT THE PAGE ITSELF SAYS ABOUT THE REGION, taken from the same payload the browser reads.
+    // It is what makes the spelling table checkable against the CLI's real decision: for every
+    // spelling written into the file, `override` here must explain what the model layer did.
+    region: listed.region,
+    // WHAT THE REGION REMOVED, and from the CLI's two lists rather than from a rule restated here.
+    withheld,
     page: {
       total: listed.routes.length,
+      // EVERY ROUTE ON THE PAGE, which is what "must not appear in the provider list" is about: a
+      // foreign route shown greyed out is still a row the user can read and try to switch on.
+      listed: listed.routes.map((row) => row.route),
       enabled: listed.routes.filter((row) => row.enabled).map((row) => row.route),
       disabled: listed.routes.filter((row) => !row.enabled).map((row) => row.route),
       ownRoute: listed.routes.find((row) => row.route === OWN_ROUTE) ?? null,

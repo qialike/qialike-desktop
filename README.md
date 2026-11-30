@@ -59,41 +59,31 @@ The welcome page is driven by that credential store rather than by a "seen it" f
 You can also reach all of this later under **Settings → Providers**, where routes can be added,
 disabled, re-enabled and removed, and new models can be discovered from the provider itself. Routes
 already configured are listed whether or not their key resolves, so a provider you disabled can be
-brought back from the same page.
+brought back from the same page. A route that holds only a key — set here, or by the CLI — offers
+**Delete key**; removing a configured route deletes its key too, and the notice says which happened.
 
 ## Which providers you are offered depends on your region
 
 The catalogue is scoped to where this machine is, so a mainland install is not offered providers it
-cannot reach or pay for. The rule is the one built into CLI `0.16.1`, and this application does not
+cannot reach or pay for. The rule is the one built into CLI `0.16.3`, and this application does not
 reimplement it — it mounts the CLI's model layer, so the two products always give the same answer.
 
-- **Mainland** is inferred from the system language being **Simplified Chinese**. `zh_TW` / `zh_HK` /
-  `zh-MO` / `zh-Hant` count as elsewhere and keep every provider.
-- A mainland machine sees only providers **hosted** in the mainland. It is the endpoint that decides,
-  not the company: `alibaba-cn` is offered where `alibaba` is not.
-- A provider whose own catalogue **resells foreign models** is left out entirely, not trimmed.
-- Leaving one out means it is **not listed at all** on the Providers page — the same answer the CLI's
-  `/models` gives. Nothing is hidden behind a disabled switch, because you could not enable it.
-- A provider **you added yourself** — your own gateway, a relay, your own model list — is never left
-  out. That is the point of adding it.
-- Newer models a provider starts advertising are filtered the same way, so a reseller's catalogue
-  cannot leak one back in.
+A machine whose system **interface language** is Simplified Chinese counts as mainland: providers
+hosted elsewhere, and providers whose own catalogue resells foreign models, are then not listed at
+all. `zh_TW` / `zh_HK` / `zh-MO` / `zh-Hant` count as elsewhere and keep everything, and a provider
+you added yourself is never left out.
 
-**If the guess is wrong**, override it. `region` in `~/.dsh/qialike.json` applies to every run and wins
-over everything; `QIALIKE_REGION=cn|global` applies to one run:
+**If the guess is wrong**, set it yourself. `region` in `~/.dsh/qialike.json` wins for every run;
+`QIALIKE_REGION=cn|global` applies to one run. Either also accepts `china` / `mainland` and `intl` /
+`world`, and an unrecognised value is ignored rather than honoured.
 
 ```json
 { "region": "global" }
 ```
 
-Either spelling also accepts `china` / `mainland` and `intl` / `world`. An unrecognised value is
-ignored rather than honoured, so a typo falls back to the system-language guess instead of pinning a
-region you did not ask for. The setting is read once at startup, so a change takes effect on the next
-launch. Everything runs offline: the region is never looked up over the network.
-
-Prefer the file. The variable has to be in the environment of the application process, so it reaches
-this one reliably only when you launch it from a shell that exports it — an icon click on Windows or
-macOS inherits no such variable.
+There is no region control in the interface — the key is edited by hand, and a change takes effect on
+the next launch. Prefer the file to the variable: an icon click on Windows or macOS inherits no shell
+environment.
 
 ## What it shares with the CLI
 
@@ -134,8 +124,9 @@ skins plus Atom One Light and One Dark — alongside the two the harness ships. 
 `{ "name": …, "palette": … }` file into `~/.dsh/themes/` and it appears in the list. The choice is
 written to `qialike.json`, so `/theme dracula` in the terminal and a click here are the same act.
 
-**Language.** **Settings → General → Language** switches the interface between English and 中文, and
-the rows this application adds are translated with it.
+**Language.** **Settings → General → Language** switches the interface between English and 中文 —
+the two languages this application has text for — and the rows this application adds are translated
+with it.
 
 **Permissions.** New sessions start in **Workspace Write** with approvals **asked for**. Both are
 changeable per session from the composer; an approval prompt names what is being asked for and by

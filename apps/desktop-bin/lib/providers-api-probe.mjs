@@ -169,6 +169,31 @@ try {
   })
   const afterReAdd = await list()
 
+  // ── a key with no profile, which is the row the page could not remove ─────
+  //
+  // THE STATE THE FIRST-RUN OVERLAY AND THE CLI LEAVE BEHIND. Both write a credential and no
+  // profile, and the page then listed the route as `template` with a key set — Edit was its only
+  // control, so a provider could be given a key and never be rid of it. `clearKey` is the whole of
+  // what such a row owns: it must delete the credential, and it must NOT invent a profile.
+  const TEMPLATE_ROUTE = 'moonshotai-cn'
+  const templateKey = await post({ op: 'setKey', route: TEMPLATE_ROUTE, value: 'sk-probe-template-not-a-real-key' })
+  const afterTemplateKey = await list()
+  const clearedKey = await post({ op: 'clearKey', route: TEMPLATE_ROUTE })
+  const afterClearKey = await list()
+  const afterClearKeyConfig = readConfig()
+
+  // ── the region is READ, never written ─────────────────────────────────────
+  //
+  // THE PRODUCT DECISION: `region` in the shared qialike.json decides which providers, and which
+  // models inside them, may be used, and it is edited BY HAND in that file — the settings page does
+  // not offer a control and the API does not offer a write. What is measured here is both halves:
+  // the read (the payload reports what the file asks for) and the absence of a write (a `setRegion`
+  // request is refused, and the file is untouched).
+  const regionAtBoot = before.body.region
+  const setCn = await post({ op: 'setRegion', region: 'cn' })
+  const afterSetCnConfig = readConfig()
+  const afterSetCnListed = await list()
+
   process.stdout.write(`__REPORT__${JSON.stringify({
     // What the catalogue should contain, derived from the CLI's own route tables rather than written down
     // here: a literal went stale the moment the CLI shipped another provider (see catalogue-expectation.mjs).
@@ -238,6 +263,8 @@ try {
     validation: { ok: rejected.body.ok, message: rejected.body.message },
     remove: {
       ok: removed.body.ok,
+      // THE ANSWER THE PAGE PUTS IN ITS NOTICE, because the row's disappearance cannot carry it.
+      keyRemoved: removed.body.keyRemoved,
       goneFromList: routeOf(afterRemove.body, ADDED_ROUTE) === undefined,
       goneFromDisk: afterRemoveConfig.llm.providers[ADDED_ROUTE] === undefined,
       routeNoLongerHidden: !(afterRemoveConfig.hidden_providers ?? []).includes(ADDED_ROUTE),
@@ -248,6 +275,46 @@ try {
       keyWasStored: routeOf(afterAddedKey.body, ADDED_ROUTE)?.keyConfigured === true,
       keyGoneAfterRemove: !credentialsAfterRemove.includes(ADDED_ROUTE.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')),
       keyStillGoneAfterReAdd: routeOf(afterReAdd.body, ADDED_ROUTE)?.keyConfigured === false,
+    },
+    // A ROW'S EDITABLE STATE, which the page needs and used to guess: whether the file holds a
+    // profile for it, and what that profile declares.
+    profile: {
+      addedHasProfile: routeOf(afterSave.body, ADDED_ROUTE)?.hasProfile,
+      addedDeclaredModels: routeOf(afterSave.body, ADDED_ROUTE)?.declaredModels,
+      seededHasProfile: routeOf(before.body, SEEDED_ROUTE)?.hasProfile,
+      templateHasProfile: routeOf(before.body, TEMPLATE_ROUTE)?.hasProfile,
+      templateDeclaredModels: routeOf(before.body, TEMPLATE_ROUTE)?.declaredModels,
+    },
+    // The key-only removal.
+    clearKey: {
+      setOk: templateKey.body.ok,
+      keyRef: templateKey.body.apiKeyEnv,
+      rowSource: routeOf(afterTemplateKey.body, TEMPLATE_ROUTE)?.source,
+      rowHasProfile: routeOf(afterTemplateKey.body, TEMPLATE_ROUTE)?.hasProfile,
+      rowKeyConfigured: routeOf(afterTemplateKey.body, TEMPLATE_ROUTE)?.keyConfigured,
+      ok: clearedKey.body.ok,
+      keyRemoved: clearedKey.body.keyRemoved,
+      keyGoneAfterClear: routeOf(afterClearKey.body, TEMPLATE_ROUTE)?.keyConfigured === false,
+      // It must not have written a profile to get there: the row is the catalogue's, and inventing
+      // one would both change what the CLI serves and make the route look hand-configured.
+      profileNotInvented: afterClearKeyConfig.llm?.providers?.[TEMPLATE_ROUTE] === undefined,
+      // Nor may it withdraw the route: clearing a key is not switching a provider off, and the
+      // catalogue entry is still how the user adds it back.
+      notHidden: !(afterClearKeyConfig.hidden_providers ?? []).includes(TEMPLATE_ROUTE),
+    },
+    // THE REGION: READ, AND NOT WRITABLE FROM HERE.
+    region: {
+      atBoot: regionAtBoot,
+      // The environment's pin, reported so a reader can tell the two sources apart.
+      envAtBoot: before.body.region?.envOverride,
+      // A WRITE MUST BE REFUSED, and that is the assertion the page's absent control depends on: an
+      // API that accepted this would be a hidden way to change a compliance setting.
+      writeOk: setCn.body.ok,
+      writeMessage: setCn.body.message,
+      // AND THE FILE MUST BE UNTOUCHED by the attempt. Asserted on disk rather than on the payload,
+      // because the write path is exactly the thing under test.
+      keyStillAbsent: afterSetCnConfig.region === undefined,
+      overrideAfterAttempt: afterSetCnListed.body.region?.override,
     },
   })}\n`)
 

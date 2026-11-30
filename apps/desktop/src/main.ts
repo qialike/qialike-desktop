@@ -27,7 +27,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, protocol, session, shell } from 'electron'
 import { APP_HOSTNAME, DESKTOP_IPC, SHELL_HOSTNAME, assertApplicationSender, type DesktopBootPayload } from './ipc.ts'
-import { startHost, type DesktopHost, type HostExit } from './host-process.ts'
+import { startHost, type DesktopHost, type HostExit, type MachineLanguages } from './host-process.ts'
 import { summariseHostExit, writeCrashReport } from './host-crash.ts'
 import { appendDesktopLog, desktopLogPath } from './desktop-log.ts'
 import { installMainProcessGuard } from './main-crash-guard.ts'
@@ -150,6 +150,35 @@ function shellDir(): string {
 }
 
 /**
+ * The machine's own language answers, as named fields — INTERFACE LANGUAGE FIRST in authority.
+ *
+ * THE REQUIREMENT IS "judge by the system interface / resource language", and a Chinese Windows can
+ * carry three different answers at once. The machine this fix was made for does, verified on it:
+ *
+ *   · interface (MUI) language      `zh-CN`                  ← what decides it
+ *   · regional format (Get-Culture)  `en-US`                  ← dates and numbers, NOT the UI
+ *   · preference list                `['en-US','zh-Hans-CN']`  ← English first
+ *
+ * Reading the preference list's first entry — what an earlier version did — announced that machine as
+ * English and offered every foreign provider, while the terminal client (reading ICU, hence the system
+ * locale) scoped it correctly.
+ *
+ * NAMED FIELDS RATHER THAN ONE LIST, because a flat list hid a defect: it was deduplicated, `getLocale`
+ * and `getSystemLocale` are both `en-US` on an English host, they collapsed to one slot, and the second
+ * slot then held a *preference* which was promoted — scoping an English machine to the mainland
+ * catalogue. Measured on the packaged build: `LANGUAGE=zh_Hans_CN:en_US`, 20 routes instead of 60.
+ *
+ * @returns the three answers; any may be absent on a platform that does not provide it.
+ */
+function machineLanguages(): MachineLanguages {
+  return {
+    interfaceLanguage: app.getLocale(),
+    systemLocale: typeof app.getSystemLocale === 'function' ? app.getSystemLocale() : undefined,
+    preferred: typeof app.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [],
+  }
+}
+
+/**
  * Bring the Host up and redeem its credential.
  *
  * Runs at most once. Both the window's first load and a renderer asking for its
@@ -168,6 +197,16 @@ function startBackend(): Promise<void> {
       runtime: paths.runtime,
       profile: paths.profile,
       port: 0,
+      // THE MACHINE'S LANGUAGE, SO THE CLI'S REGION RULE CAN SEE IT. Compliance requires that a
+      // Simplified-Chinese machine is not offered foreign models, and the rule that decides this is
+      // the CLI's — it reads `LC_ALL`/`LC_MESSAGES`/`LANG`, then `LANGUAGE`, then ICU, whose locale
+      // on Windows follows the regional format rather than the display language. Passing the OS
+      // display languages here is what makes that rule see the machine instead of a format setting.
+      //
+      // NOT THE INTERFACE LANGUAGE. Settings → Language is a separate choice and is never consulted
+      // here; the shared `region` key in qialike.json still outranks this, by the CLI's own
+      // precedence, so both products answer identically.
+      machine: machineLanguages(),
       // THE ONLY WATCHER ON A HOST THAT DIES AFTER STARTUP. Without this the child
       // is observed by nothing until the shell decides to stop it, so a mid-session
       // crash leaves the window rendering over a backend that is gone — every
@@ -1014,3 +1053,4 @@ if (!app.requestSingleInstanceLock()) {
     startupSettled = true
   })
 }
+

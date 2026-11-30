@@ -56,6 +56,7 @@ pnpm run gates            # 三个构建门禁
 pnpm test
 pnpm run typecheck
 pnpm run package:linux    # AppImage + deb 输出到 dist/packages/（其它平台是 package:mac / package:win）
+pnpm run verify:app <appBinary|AppImage>   # 通过产物自己的窗口验证一个已构建产物
 ```
 
 **没有任何东西会自动读取 `.env.local`**——把它载入 shell（`set -a; . ./.env.local; set +a`）或直接
@@ -79,6 +80,7 @@ export 变量。`.env.example` 写明了每个变量及其默认值；第一次�
 | `pnpm run typecheck` | 对整个工作区做类型检查 |
 | `pnpm run gates` | 三个构建门禁：共享 UI 没有被 fork、profile 包完整、运行时树确实是它声称的那棵树 |
 | `pnpm run test:boot` | 单独跑 profile 启动路径 |
+| `pnpm run verify:app <appBinary\|AppImage>` | 驱动已构建产物自己的窗口：区域、仅密钥行的删除、双语菜单，按用户实际遇到的样子验证 |
 
 门禁值得理解而不是当成走过场：一棵组装出来的运行时树能出错的方式，恰好就是那些**看起来仍然正常**的方式。
 
@@ -87,21 +89,24 @@ export 变量。`.env.example` 写明了每个变量及其默认值；第一次�
 checkout、或要读由 checkout 生成的文件的套件；`vitest.hygiene.config.mjs` 逐个列出并说明原因。远端门禁
 就这么多——补丁锚点、主题令牌、农场、组装出来的运行时树，以及任何需要打包产物的东西，**都不在那里检查**。
 
-进一步的验证——发布链，以及需要真实窗口的探针——由**本仓库之外**的脚本驱动，在它旁边的
-`scripts/desktop/` 里。它们有意不进版本控制：那是本机的工具，不是产品。开发文档记录了它们，包括哪些探针
-已经被测试套件覆盖。
+进一步的验证——发布链，以及大部分探针——由**本仓库之外**的脚本驱动，在它旁边的 `scripts/desktop/`
+里。它们有意不进版本控制：那是本机的工具，不是产品。**有一个探针在本仓库里**，因为它是唯一能抓住最近三个
+已出货缺陷的检查形式：`apps/desktop-bin/lib/packaged-behaviour-probe.mjs`（`pnpm run verify:app`）
+驱动解包产物自己的渲染进程与 HTTP 路由，验证区域、仅密钥行的删除与界面语言这三种行为。它需要打包产物，
+所以 CI 不跑它。
 
 ## 补丁层
 
 本仓库对上游 checkout 做的所有改动，都由 `apps/desktop-bin/lib/apply-patches.mjs` 应用到**农场副本**上，
-**永不**应用到 checkout。目前有八个补丁，来自两处：
+**永不**应用到 checkout。目前有十二个补丁，来自两处：
 
 - **三个是 CLI 自己的**，从它的 `apps/tui-bin/harness-patches/` 按路径 import，好让两个产品以完全相同的
   方式修改共享引擎，而不是各自留一份会漂移的拷贝。其中两个是关于受限 token 可触范围、以及由该范围生成的
   那句提示语的安全相关的一对，**必须一起应用**：后者用一次对前者的活调用来生成那句话。第三个是拒绝杀死
   宿主进程的 shell 命令，它从 `process.execPath` 推导自己要保护的那个映像，所以不需要按产品配置常量——
   CLI 里是 `qialike`，这里是 `qialike-desktop`。
-- **五个写在本仓库**：Windows 可写根收窄、应用 scheme、品牌标题、hero 标题，以及会话列表对齐。
+- **九个写在本仓库**：Windows 可写根收窄、应用 scheme、品牌标题、hero 标题、会话列表对齐、模型目录预加
+  载、office 引擎文案、产品版本号，以及界面语言裁剪——把语言菜单限制在本产品确有文案的两种语言内。
 
 **权威的计数与清单是那个模块里的 `applied[...]` 赋值，不是这一段**——那个模块自己的注释早前写着"five"，
 错了两个补丁的时间。锚点移位的补丁会让**构建失败**，而不是悄悄放行一个没打上补丁的边界；这正是把它放在

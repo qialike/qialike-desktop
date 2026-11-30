@@ -16,12 +16,17 @@ development record, which is not published with this repository.
 ### Changed
 
 - **CLI `0.16.3`** — brings the self-kill patch; the provider layer is unchanged.
+- **The catalogue is scoped to your region** — a wrong guess is corrected by hand, as the README describes.
 
 ### Fixed
 
 - **A command that would kill the app is refused** — `-match 'qialike'` matches its own Host.
 - **A withheld provider stays hidden even if the user switched it off** — region wins.
 - **Removing a provider deletes its key** — re-adding asks for a new one.
+- **A provider whose key was set without a profile can be deleted** — the row offers Delete key.
+- **A removal says whether the key went with it** — the notice states the result.
+- **Editing a provider no longer empties its model list** — the form starts from the current models.
+- **The interface stays Chinese and English** — the Language menu no longer offers languages this product has no text for.
 
 ## [0.9.1] - 2026-11-26
 

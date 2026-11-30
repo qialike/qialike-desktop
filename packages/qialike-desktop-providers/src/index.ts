@@ -207,6 +207,16 @@ const ROUTE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u
 interface QialikeConfig {
   llm?: { providers?: Record<string, TuiProviderProfile> }
   hidden_providers?: readonly string[]
+  /**
+   * The CLI's durable region override — `'cn'` or `'global'`.
+   *
+   * NOT THIS MODULE'S INVENTIONS: the CLI defines this key (`region` in `qialike-app/src/region.ts`),
+   * reads it on every launch, and ranks it ABOVE both the environment variable and the system
+   * language. This module only writes it, because it is the one thing a user needs when the machine's
+   * language does not describe where it is: a Chinese-language laptop in a company that bills an
+   * overseas account, or an English-language machine that must stay on the mainland catalogue.
+   */
+  region?: unknown
   [key: string]: unknown
 }
 
@@ -275,6 +285,86 @@ function configuredProfiles(config: QialikeConfig = readConfig()): Record<string
 function hiddenRoutes(config: QialikeConfig = readConfig()): readonly string[] {
   const list = config.hidden_providers
   return Array.isArray(list) ? list.filter((route): route is string => typeof route === 'string') : []
+}
+
+/**
+ * THE REGION IS NOT WRITTEN BY THIS APPLICATION, AND THAT IS THE PRODUCT DECISION.
+ *
+ * Which providers — and which models inside them — may be used is decided by the CLI from the
+ * `region` key in the shared `qialike.json`, or from the system language when that key is absent.
+ * The desktop READS that answer and never writes it: the key is edited by hand in the file, like the
+ * other compliance-relevant settings it shares with the terminal. There is therefore no `setRegion`
+ * operation below, and `tests/providers-settings.test.mjs` asserts that neither bundle offers one —
+ * a hidden write path to a compliance setting would be worse than no control at all.
+ *
+ * What the page does say is where the key lives: it already names the configuration file, and the
+ * sentence beside it points at `region` for the user who wonders why part of the catalogue is absent.
+ */
+
+/**
+ * The two regions the CLI's rule knows.
+ *
+ * Used for READING: `region` in the payload is reported so a probe, the CLI-side tooling or a
+ * maintainer can say what the file currently asks for, and for nothing else.
+ */
+const REGIONS = ['cn', 'global'] as const
+
+/** One region value, or `undefined` when the stored value is not one the CLI would honour. */
+type Region = (typeof REGIONS)[number]
+
+/**
+ * Parse one region spelling exactly as the CLI's `parseRegionValue` does.
+ *
+ * WHY THIS TABLE IS RESTATED, WHEN THE REST OF THIS FILE REFUSES TO REPEAT THE REGION RULE. The
+ * rule — which endpoints count as mainland, which catalogues resell foreign models — is a decision
+ * this module must never make a second time, and it does not: it reads the CLI's own answer out of
+ * `unscoped() - list()`. What is repeated here is the SPELLING TABLE, and the reason is that the CLI
+ * does not export it: `region`, `resolveRegion` and `parseRegionValue` are absent from
+ * `@qialike/qialike-app/llm`'s exports, so there is nothing to import.
+ *
+ * THE COST IS DRIFT, AND THE MITIGATION IS MEASUREMENT. If the CLI ever accepts another spelling,
+ * this copy would report "no override" for a value the CLI honours — the page and the model layer
+ * would then disagree about what the file says. `tests/region-scope.test.mjs` therefore compares
+ * this function's answer with the CLI's OWN decision, spelling by spelling, by booting the real
+ * profile; a divergence fails there rather than in front of a user.
+ *
+ * The spellings, in the CLI's order and with its tolerance: trimmed, case-insensitive,
+ * `china`/`mainland` for the mainland, `intl`/`world` for everywhere else. ANYTHING ELSE IS
+ * `undefined`, which is the CLI's behaviour too — an unrecognised value FALLS THROUGH to the next
+ * source rather than pinning a region, so a typo cannot scope the directory down to the wrong list.
+ *
+ * @param value - the raw value from either source.
+ * @returns `'cn'`, `'global'`, or undefined when the value names neither.
+ */
+function parseRegionValue(value: unknown): Region | undefined {
+  if (typeof value !== 'string') return undefined
+  switch (value.trim().toLowerCase()) {
+    case 'cn': case 'china': case 'mainland': return 'cn'
+    case 'global': case 'intl': case 'world': return 'global'
+    default: return undefined
+  }
+}
+
+/**
+ * The durable override stored in `qialike.json`, when it is a value the CLI would accept.
+ *
+ * A DIFFERENT CASE FROM A MISSING KEY, which is why this is a separate function: `undefined` means
+ * "no override, the system language decides", while an unrecognised string means someone hand-edited
+ * the file and the CLI falls through to the environment and then the language — exactly as if the key
+ * were absent. Both are reported as no override rather than as a value that took effect, and the
+ * parsing is {@link parseRegionValue} rather than an equality check, so `"Cn "` and `china` are
+ * honoured here exactly as they are by the CLI.
+ *
+ * @param config - the parsed document.
+ * @returns `'cn'`, `'global'`, or undefined.
+ */
+function storedRegion(config: QialikeConfig): Region | undefined {
+  return parseRegionValue(config.region)
+}
+
+/** The environment's region, when `QIALIKE_REGION` names one the CLI would honour. */
+function environmentRegion(): Region | undefined {
+  return parseRegionValue(process.env.QIALIKE_REGION)
 }
 
 /**
@@ -395,8 +485,9 @@ function stillWithheldMessage(scope: Context, route: string): string {
       + '(its gateway group may be switched off, or the provider row could not be restarted)'
   }
   return `${route} is still not served by the model layer, and no switch here can change that: this `
-    + "machine's region withholds every provider whose endpoint is not hosted there. Override it with "
-    + '`region` in ' + `${configPath()} or the QIALIKE_REGION environment variable (cn | global).`
+    + "machine's region withholds every provider whose endpoint is not hosted there. The region is not "
+    + `set from this page — edit \`region\` in ${configPath()} (cn | global) and restart, or set the `
+    + 'QIALIKE_REGION environment variable for one run.'
 }
 
 /**
@@ -469,6 +560,35 @@ interface ProviderRouteState {
    */
   modelCount: number
   source: 'builtin' | 'configured' | 'template' | 'unlisted'
+  /**
+   * The model ids this row's OWN profile declares, and nothing when it declares none.
+   *
+   * FOR THE EDIT FORM, WHICH HAD NO WAY TO REBUILD THIS LIST. It prefilled the model field empty,
+   * so saving an edit — to change a key, say — dropped the route's model list. That is a two-fold
+   * loss, and the second half is invisible: the row then reports "0 declared models", and the CLI
+   * stops recognising the profile as a copy of its template (`isHandConfigured` compares the two
+   * lists), which EXEMPTS the route from the region rule. Measured on a mainland boot: saving
+   * `openai` from the page with an empty list answered `ok: true` and the route was served, while
+   * the same save carrying the template's list was refused as withheld.
+   *
+   * `undefined` rather than an empty array when the row resolves to its template: the payload
+   * already carries every template's models, so repeating them per row would only cost bytes.
+   */
+  declaredModels: readonly string[] | undefined
+  /**
+   * Whether `qialike.json` names a profile for this route.
+   *
+   * WHY `source` CANNOT ANSWER IT, AND WHY THAT IS THE WHOLE POINT OF THIS FIELD. `source` says
+   * where a row came from, not what can be deleted from it: the built-in route is 'builtin'
+   * whether or not an override is stored for it, and a row the user never configured is
+   * 'template' — which is exactly the row whose credential can still exist, because a key can be
+   * set for any route (`setKey`, the first-run overlay, and the CLI's own `/models` all write the
+   * credential and no profile). Measured on the shipped application before this field existed: a
+   * key set through the overlay left the row listed, tagged "no profile", with Edit as its only
+   * control — so the provider could be given a key and then never removed, which is the report
+   * this field answers.
+   */
+  hasProfile: boolean
   enabled: boolean
   /**
    * The gateway group this route belongs to, when it belongs to one, and whether
@@ -516,6 +636,30 @@ async function keyStates(ctx: Context, refs: readonly string[]): Promise<Map<str
 }
 
 /**
+ * Whether the credential store holds a value for one reference.
+ *
+ * The one-question form of {@link keyStates}, for the mutations that have to report what they
+ * actually changed. A store that cannot be asked, or refuses the question, answers "no": the
+ * mutation's own outcome is what the caller must hear about, and inventing a key that was never
+ * there would be worse than reporting none.
+ *
+ * @param ctx - the row's context.
+ * @param ref - the credential reference.
+ * @returns whether a value is stored for it.
+ */
+async function storedKeyConfigured(ctx: Context, ref: string): Promise<boolean> {
+  const credentials = ctx.get('credentials') as {
+    describe?: (ref: unknown) => Promise<{ configured: boolean }>
+  } | undefined
+  if (credentials?.describe === undefined) return false
+  try {
+    return (await credentials.describe(credentialRef(ref))).configured
+  } catch {
+    return false
+  }
+}
+
+/**
  * Build the state the page renders.
  *
  * @param ctx - the row's context; `llm` and `credentials` are used when present.
@@ -535,6 +679,63 @@ async function describeProviders(ctx: Context): Promise<{
   beeRoutes: readonly string[]
   /** No provider can serve a request yet; the first-run page keys on this. */
   firstRun: boolean
+  /**
+   * What the shared file and this process ask for, as far as the two written overrides go.
+   *
+   * READ-ONLY, AND REPORTED FOR DIAGNOSIS RATHER THAN FOR A CONTROL. The region is edited by hand in
+   * `qialike.json`, so nothing on the page shows or changes it; this field is what lets a probe — or
+   * a maintainer reading `/api/qialike/providers` — say which overrides were in play when a
+   * catalogue was observed, without re-deriving them from the file and the environment separately.
+   *
+   * NOT THE RESOLVED REGION, DELIBERATELY. The CLI's answer is `config ?? env ?? system language`,
+   * and this module cannot ask it: `region()` is not exported, and re-deriving the language
+   * predicate here would be the second implementation the note above refuses. So the payload reports
+   * the two things that ARE knowable, and a missing `override` means "the CLI's own language rule
+   * decides", which is the CLI's definition of that absence.
+   */
+  region: {
+    /** What `qialike.json` stores, when it is a value the CLI would honour. */
+    override: Region | undefined
+    /** What `QIALIKE_REGION` names in this process, when it is a value the CLI would honour. */
+    envOverride: Region | undefined
+    /**
+     * The language inputs THIS process can see, verbatim — the diagnostic for a wrong region.
+     *
+     * WHY IT IS HERE. When the catalogue is not scoped the way a machine expects, the question is
+     * always "what did the Host actually receive?" — and until this field existed it could only be
+     * answered by rebuilding the application with a print. The chain is: the shell reads the OS
+     * display languages (`app.getPreferredSystemLanguages()`), passes them as `LANGUAGE` because a
+     * Windows launch sets no `LC_ALL`/`LANG`, and the CLI reads the FIRST entry of that list. So the
+     * four values below are the entire input to the decision, and a Chinese machine that is not
+     * scoped will show which link is wrong: `LANGUAGE` absent means the shell did not pass anything
+     * (an older build, or an environment that already named a locale), and `LANGUAGE` starting with
+     * a non-`zh` tag means the OS put another language first.
+     *
+     * Reported rather than acted on: nothing in this module changes the region, and `intlLocale` is
+     * included because ICU is the CLI's last resort — on Windows it follows the regional format, not
+     * the display language, which is exactly the mismatch the shell's `LANGUAGE` exists to close.
+     */
+    environment: {
+      LANGUAGE: string | undefined
+      LANG: string | undefined
+      LC_ALL: string | undefined
+      LC_MESSAGES: string | undefined
+      intlLocale: string | undefined
+      /**
+       * What the shell saw, before it chose what to pass: `interface language, system locale, …`.
+       *
+       * THE DIAGNOSTIC FOR THE REPORT THAT PROMPTED IT. A Chinese machine that is not scoped is a
+       * question about which of the machine's own answers was surfaced — and the shell's list is the
+       * only place that answers it. It is the raw order the shell collected (interface language first,
+       * then the system locale, then the display-language preference list), joined by commas, so a
+       * report can show at a glance whether the interface language was even present.
+       *
+       * `undefined` when launched by something other than this shell (a probe, the CLI), which is
+       * itself a useful fact.
+       */
+      shellLocales: string | undefined
+    }
+  }
   /** The selection this profile would use before a session picks its own. */
   defaultModel: { provider: string, model: string, reasoningEffort?: string } | null
 }> {
@@ -601,6 +802,14 @@ async function describeProviders(ctx: Context): Promise<{
       apiKeyEnv: profileKeyRef(route, profile),
       modelCount: profile?.models?.length ?? 0,
       source,
+      // FROM THE FILE, NOT FROM `source`: a key can exist for a route the file never mentions,
+      // and that row's only removable thing is its credential.
+      hasProfile: Object.hasOwn(configured, route),
+      // ALSO FROM THE FILE: `profile` is the effective one, so it falls back to the template and
+      // would report the template's list as if the user had chosen it.
+      declaredModels: Object.hasOwn(configured, route)
+        ? (configured[route]?.models ?? []).map((model) => model.id)
+        : undefined,
       // Both conditions, because they answer different questions: `live` carries the user's own
       // switch immediately (the adapter lags until the remount), `registered` carries everything the
       // model layer does not serve — a group switch, a region withholding, a failed activation.
@@ -676,6 +885,27 @@ async function describeProviders(ctx: Context): Promise<{
      * not need.
      */
     firstRun: routes.every((row) => !row.keyConfigured),
+    region: {
+      override: storedRegion(config),
+      envOverride: environmentRegion(),
+      // VERBATIM, because the point is to see the inputs the CLI will read rather than a
+      // normalisation of them. `intlLocale` is ICU's answer — the CLI's last resort, and on Windows
+      // the one that follows the regional format instead of the display language.
+      environment: {
+        LANGUAGE: process.env.LANGUAGE,
+        LANG: process.env.LANG,
+        LC_ALL: process.env.LC_ALL,
+        LC_MESSAGES: process.env.LC_MESSAGES,
+        shellLocales: process.env.QIALIKE_SHELL_LOCALES,
+        intlLocale: (() => {
+          try {
+            return Intl.DateTimeFormat().resolvedOptions().locale || undefined
+          } catch {
+            return undefined
+          }
+        })(),
+      },
+    },
     defaultModel,
   }
 }
@@ -947,15 +1177,19 @@ async function mutate(ctx: Context, body: Record<string, unknown>, scope: () => 
     // profile; the user has not said the provider is gone, and dropping their key would make
     // "reset" quietly destructive.
     let envKey = false
+    let keyRemoved = false
     if (op === 'remove') {
       // AN ENVIRONMENT KEY CANNOT BE UNSET HERE, and pretending otherwise would be a lie the page
       // cannot detect: the store rejects a write whose reference a read-only env source shadows.
       // The CLI reports the same case as `envKey` rather than failing, so this does too.
       envKey = (process.env[ref] ?? '').trim().length > 0
+      // ASKED BEFORE THE WRITE, so the answer is what actually changed rather than what might have.
+      const hadKey = await storedKeyConfigured(ctx, ref)
       const credentials = ctx.get('credentials') as { unset?: (ref: unknown) => Promise<void> } | undefined
       if (credentials?.unset !== undefined) {
         try {
           await credentials.unset(credentialRef(ref))
+          keyRemoved = hadKey && !envKey
         } catch (error) {
           // The profile is already gone, so the removal itself stands; say the key did not go,
           // because that is the part a user cannot see.
@@ -967,8 +1201,55 @@ async function mutate(ctx: Context, body: Record<string, unknown>, scope: () => 
         }
       }
     }
-    return { ok: true, remounted: await remountProviderRow(ctx), ...(envKey ? { envKey } : {}) }
+    return {
+      ok: true,
+      remounted: await remountProviderRow(ctx),
+      ...(envKey ? { envKey } : {}),
+      // REPORTED, NOT ASSUMED, because this is the half of a removal no screen can show: the row
+      // goes away either way, and only the credential store can say whether the secret went too.
+      keyRemoved,
+    }
   }
+
+  if (op === 'clearKey') {
+    // THE ONLY REMOVAL A ROW WITHOUT A PROFILE CAN HAVE. `remove` deletes a profile; a keyed row
+    // whose profile lives in the shipped template (a key set by the first-run overlay, or by the
+    // CLI's own `/models`) has nothing in `qialike.json` to delete, so the credential is the whole
+    // of what the user is asking to be rid of. It is a separate op for that reason: the file must
+    // not be rewritten for it, and a row must not disappear from the catalogue it came from.
+    const route = typeof body.route === 'string' ? body.route : ''
+    if (route.length === 0) return { ok: false, message: 'route is required' }
+    const ref = keyRefOf(route, providers[route] ?? effectiveProfile(route, providers, ALL_TEMPLATES))
+    const envKey = (process.env[ref] ?? '').trim().length > 0
+    if (envKey) {
+      // REFUSED RATHER THAN REPORTED AS DONE. `remove` can afford to finish and say `envKey`,
+      // because the profile really did go; here the credential is the entire request, and the store
+      // cannot unset a reference a read-only environment source shadows — so the honest answer is
+      // that the key was not deleted and why.
+      return {
+        ok: false,
+        message: `the key for ${route} comes from the environment (${ref} is set in this process), so `
+          + 'it cannot be deleted here. Unset it where it is defined, and restart.',
+      }
+    }
+    const credentials = ctx.get('credentials') as { unset?: (ref: unknown) => Promise<void> } | undefined
+    if (credentials?.unset === undefined) return { ok: false, message: 'the credentials service is unavailable' }
+    const hadKey = await storedKeyConfigured(ctx, ref)
+    try {
+      await credentials.unset(credentialRef(ref))
+    } catch (error) {
+      // Unlike `remove`, nothing else has happened: refusing is the honest answer, because the key
+      // the user asked to delete is still there.
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+    return { ok: true, remounted: false, keyRemoved: hadKey }
+  }
+
+  // THERE IS NO `setRegion`, DELIBERATELY. The region is a compliance setting shared with the CLI and
+  // it is edited by hand in `qialike.json`; this application reads the answer and never writes it. An
+  // operation here would be a second, undocumented way to change it — reachable from any page script
+  // — which is exactly the kind of hidden write path the rest of this module refuses (see the note at
+  // {@link REGIONS}). `tests/providers-settings.test.mjs` asserts that neither bundle offers one.
 
   if (op === 'setEnabled') {
     const route = typeof body.route === 'string' ? body.route : ''

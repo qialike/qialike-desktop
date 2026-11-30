@@ -50,6 +50,7 @@ import {
 import { readProductName } from './web-shadow.mjs'
 import { patchWritableRootsWindows } from '../harness-patches/writable-roots-windows.mjs'
 import { patchModelCatalogEagerLoad } from '../harness-patches/model-catalog-eager-load.mjs'
+import { patchLocaleTwoLanguages } from '../harness-patches/locale-two-languages.mjs'
 import { SHELL_PATHS_FILE, qialikeRoot } from './paths.mjs'
 
 /** The CLI modules this build imports, with the exports each must provide. */
@@ -200,6 +201,12 @@ export async function applyHarnessPatches({ farmDir, version, log = () => {} }) 
   applied['model-catalog-eager-load'] = patchModelCatalogEagerLoad({ root: farmDir, log })
 
   applied['office-engine-message'] = patchOfficeEngineMessage({ root: farmDir, log })
+
+  // The interface stays Chinese and English. Upstream registers six more locales for its own
+  // audience, and the Language row draws whatever the catalogue holds — so a user could pick a
+  // language this product has no dictionaries for and get a half-translated window. It edits one
+  // client bundle, so it has no ordering relationship with the others.
+  applied['locale-two-languages'] = patchLocaleTwoLanguages({ root: farmDir, log })
 
   // Settings' version row, changed from the harness's version to this product's. It edits one
   // string in one bundle, so it too has no ordering relationship with the others.

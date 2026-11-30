@@ -86,13 +86,21 @@ function killProcessTree(pid, force) {
  * @param options.binary - the artifact: an AppImage, or an unpacked executable.
  * @param options.args - arguments, including any `--appimage-*` runtime flag.
  * @param options.env - variables to add to the inherited environment.
+ * @param options.unsetEnv - variables to remove from it, after `env` is merged in.
  * @param options.cwd - working directory.
  * @returns the child, and a function returning everything it has logged so far.
  */
-export function launchApp({ binary, args = [], env = {}, cwd }) {
+export function launchApp({ binary, args = [], env = {}, unsetEnv = [], cwd }) {
+  // UNSETTING HAS TO BE A PARAMETER, because omitting a name from `env` does not unset it: the
+  // merge below starts from `process.env`, so a variable the caller deleted from its own copy
+  // arrives anyway. Not a theoretical distinction — the packaged behaviour probe cleared `LANG`
+  // to simulate a Simplified-Chinese machine, the runner's `LANG=en_US.UTF-8` was inherited
+  // regardless, and the compliance check measured an English machine and failed.
+  const childEnv = { ...process.env, ...env }
+  for (const name of unsetEnv) delete childEnv[name]
   const child = spawn(binary, args, {
     cwd,
-    env: { ...process.env, ...env },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
     // The whole point: the child leads a new process group, so every process it
     // spawns can be signalled through it. Without this the group is the caller's,
