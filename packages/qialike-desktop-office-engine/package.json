@@ -1,7 +1,7 @@
 {
   "name": "@qialike/qialike-desktop-office-engine",
   "description": "Install the LibreOffice engine on demand instead of shipping it in every package",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "private": true,
   "license": "MIT",
   "type": "module",
