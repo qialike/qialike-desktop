@@ -3,8 +3,7 @@
 Notable changes to Qialike Desktop, newest first. **This file starts at 0.9.0**, the first
 release whose source is published in this repository.
 
-Versioning is [SemVer](https://semver.org/). The embedded DeepSeek Harness is a developer preview, so
-while that is true a minor bump may carry a breaking change — those are marked `!`.
+Versioning is [SemVer](https://semver.org/).
 
 **One line per change point.** Every entry is a single line: the change point in bold first, then one
 clause saying what it means for the user. Do not wrap it, do not add a second sentence, do not add a
