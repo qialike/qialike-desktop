@@ -647,8 +647,37 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  * the package's `exports` map gained `./security` and lost nothing, so no subpath this build imports
  * moved (the 0.16.1 lesson); and `security-paths.ts` compiles with only its two expected imports,
  * which `tests/cli-policy.test.mjs` asserts against the emitted artifact.
+ *
+ * 0.16.5 IS THE 0.16.3 CASE AGAIN: a release whose every changed line belongs to the CLI's own update
+ * path. It reworks `self-update.ts`, `update-hint.ts`, `upgrade-policy.ts`, `upgrade-command.ts` and
+ * one five-line guard in `index.tsx` — the npm payload lookup, the hint's single wording, the
+ * patch-installs-itself / minor-asks-the-user rule, and `v`-prefix handling in the tag comparison.
+ * `git diff v0.16.4..v0.16.5` touches no other source file, and NOTHING under the three modules
+ * `cli-policy.mjs` compiles: `read-policy.ts`, `bash-policy.ts` and `security-paths.ts` are unchanged,
+ * so this build's own enforcement layer does not move at all.
+ *
+ * THE PIN MOVES ANYWAY, for the reason the 0.16.2 round recorded: the build copies the checkout's built
+ * `lib/` into the runtime tree, and `assertCliCompatible` is exact equality precisely so a stale
+ * checkout cannot pass silently. Leaving `0.16.4` here would fail the build against a checkout that
+ * has already moved on, which is the safe direction but not a usable one.
+ *
+ * Verified the way 0.16.3 was, by comparing the 0.16.5 build against the 0.16.4 bytes staged in
+ * `dist/runtime`: of the 24 files in `packages/qialike-app/lib/`, 23 are BYTE-IDENTICAL and only
+ * `index.js` differs (381,275 -> 381,930 bytes, +655). `index.js` is the TUI entry — the module that
+ * imports `ink` and `react` and that this application has never mounted — so the only difference
+ * reaching the runtime tree is in a file no profile loads. The mounted set (`llm`, `models`,
+ * `opencode`, `china-gateways`, `foreign-gateways`, `fs-tools`, plus `sessions`, `security`,
+ * `theme-plugin` and `selftest`) is unchanged byte for byte, and the package's `exports` map is
+ * identical between the two tags.
+ *
+ * WORTH KNOWING FOR THE NEXT READER: the rule these fixes encode — a patch installs itself, a minor or
+ * major asks the user — is the CLI's, and lives in `upgrade-policy.ts`, which this build does not
+ * mount. It does NOT govern this application's updater. The desktop shell has no version-class gate at
+ * all: `UpdateCoordinator` hands the feed to `electron-updater`, which compares with `semver.gt` and
+ * nothing else, so a 0.10.0 there takes the same path a 0.9.4 does and installs on quit. Reading the
+ * CLI's changelog is how one would wrongly assume otherwise.
  */
-export const CLI_VERSION = '0.16.4'
+export const CLI_VERSION = '0.16.5'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {

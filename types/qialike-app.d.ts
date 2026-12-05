@@ -62,6 +62,12 @@
  * security subpath is NOT declared here: it is the CLI's TUI panel and imports Ink,
  * which is why this build compiles `src/security-paths.ts` instead of importing it
  * (see `apps/desktop-bin/lib/cli-policy.mjs`).
+ *
+ * RE-CHECKED AGAIN AGAINST 0.16.5, WITH NOTHING TO CHANGE. That release touches only
+ * the CLI's own npm self-update (`self-update.ts`, `update-hint.ts`, `upgrade-policy.ts`,
+ * `upgrade-command.ts`), so no catalogue count, no member shape and no `exports` entry
+ * moved. Recorded rather than omitted because a re-check that silently found nothing and
+ * one that never happened leave the same trace in a diff.
  */
 
 declare module '@qialike/qialike-app/llm' {

@@ -65,7 +65,7 @@ brought back from the same page. A route that holds only a key — set here, or 
 ## Which providers you are offered depends on your region
 
 The catalogue is scoped to where this machine is, so a mainland install is not offered providers it
-cannot reach or pay for. The rule is the one built into CLI `0.16.4`, and this application does not
+cannot reach or pay for. The rule is the one built into CLI `0.16.5`, and this application does not
 reimplement it — it mounts the CLI's model layer, so the two products always give the same answer.
 
 A machine whose system **interface language** is Simplified Chinese counts as mainland: providers
