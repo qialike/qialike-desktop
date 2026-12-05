@@ -19,10 +19,24 @@
  *   · `cli-policy`          — compiles policy modules out of the CLI checkout.
  *   · `harness-farm`        — copies packages out of both checkouts.
  *   · `harness-version`     — reads the harness checkout's manifest as its fallback fixture.
+ *   · `no-self-kill-patch`  — imports `harness-patches/no-self-kill.mjs` out of the CLI checkout,
+ *                             and compares it against `.farm/packages`, which needs both.
+ *   · `protected-roots-patch` — imports `harness-patches/protected-roots.mjs` out of the CLI
+ *                             checkout, and uses the harness's own sandbox policy as the unpatched
+ *                             fixture it asserts its edit against.
  *   · `theme-legibility`    — reads the harness's token declarations, and the CLI's palettes.
  *   · `theme-schemes`       — proves every scheme token exists upstream, in both checkouts.
  *   · `theme-host`          — imports `packages/qialike-desktop-theme/lib/palettes.js`, which
  *                             `pnpm run build` generates from the CLI checkout.
+ *
+ * THESE TWO CANNOT DEFEND THEMSELVES WITH `skipIf`, WHICH IS WHY THEY ARE LISTED HERE. Each resolves
+ * `qialikeRoot()` inside a module-level `const mod = await load()`, and `resolveCheckout` THROWS when
+ * no candidate has the expected `package.json`. That runs during collection, before any `describe`
+ * body — so the suite's own `describe.skipIf(mod === undefined)` never gets a chance to skip it, and
+ * the whole file fails with `cannot find the qialike checkout` instead of reporting zero tests. A test
+ * shaped that way has exactly one correct home: this list. Both were found by CI rather than by review:
+ * `no-self-kill-patch` from 0.9.2 on, `protected-roots-patch` added in 0.9.3, which is the same defect
+ * written a second time.
  *
  * Everything else is expected to pass on a clean clone after `pnpm install` and
  * `pnpm run build:packages`. Suites that need the assembled runtime tree skip themselves when
@@ -48,6 +62,8 @@ export default mergeConfig(baseConfig, defineConfig({
       'tests/cli-policy.test.mjs',
       'tests/harness-farm.test.mjs',
       'tests/harness-version.test.mjs',
+      'tests/no-self-kill-patch.test.mjs',
+      'tests/protected-roots-patch.test.mjs',
       'tests/theme-legibility.test.mjs',
       'tests/theme-schemes.test.mjs',
       'tests/theme-host.test.mjs',
