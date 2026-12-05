@@ -55,6 +55,13 @@
  * keeps working too. The break only appears when the package is imported by
  * SPECIFIER through `exports` — which is what the build does, and what
  * `catalogue-expectation.mjs` was changed to do.
+ *
+ * RE-CHECKED AGAINST 0.16.4. The catalogue gained four mainland platforms, so
+ * `PROVIDER_TEMPLATES` is 48 (44 in 0.16.1); the `exports` map gained `./security` and
+ * lost nothing; every member declared below still resolves with the same kind. The
+ * security subpath is NOT declared here: it is the CLI's TUI panel and imports Ink,
+ * which is why this build compiles `src/security-paths.ts` instead of importing it
+ * (see `apps/desktop-bin/lib/cli-policy.mjs`).
  */
 
 declare module '@qialike/qialike-app/llm' {
@@ -143,12 +150,13 @@ declare module '@qialike/qialike-app/llm' {
   /**
    * The shipped provider catalogue, validated at module load by the CLI.
    *
-   * Read-only, and the reason the desktop settings page can offer 44 templates
-   * before the user has configured anything. It is 44 from CLI 0.16.1 (47 in 0.16.0):
-   * three of the five deleted endpointless rows lived here, the other two in
-   * `foreign-gateways` (11 → 10) and — for `azure` — in a group that no longer
-   * exists. How many of those 44 a given machine may actually use is the region
-   * rule's answer, not this table's; see the `region` note in
+   * Read-only, and the reason the desktop settings page can offer 48 templates
+   * before the user has configured anything. It was 44 from CLI 0.16.1 (47 in
+   * 0.16.0, when three of the five deleted endpointless rows lived here and the
+   * other two in `foreign-gateways`; the fifth, `azure`, was a whole group that no
+   * longer exists) and became 48 in 0.16.4 with Baidu Qianfan, Tencent Hunyuan,
+   * iFlytek Spark and Baichuan. How many of those 48 a given machine may actually
+   * use is the region rule's answer, not this table's; see the `region` note in
    * `packages/qialike-desktop-providers/src/index.ts`.
    */
   export const PROVIDER_TEMPLATES: readonly TuiProviderTemplate[]

@@ -102,9 +102,11 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
       expect(report.registered, `${route} should be served outside the mainland`).toContain(route)
     }
     expect(report.registered).toContain('deepseek-official')
-    // 44 core templates − the 2 Bee rows + the builtin + 15 group routes + the user's own
-    // route, which the probe seeds and rule 4 keeps.
-    expect(report.registered.length).toBe(59)
+    // 48 core templates − the 2 Bee rows + the builtin + 15 group routes + the user's own
+    // route, which the probe seeds and rule 4 keeps. The four extra core templates are CLI
+    // 0.16.4's (Qianfan, Hunyuan, Spark, Baichuan); the literal moved with them, and that is
+    // the point of asserting it here rather than deriving it from the same tables the CLI uses.
+    expect(report.registered.length).toBe(63)
   }, 300_000)
 
   it('withholds every endpoint that is not hosted in the mainland, and says so on the page too', async () => {
@@ -291,7 +293,7 @@ describe.skipIf(!assembled)('the region scope CLI 0.16.1 owns', () => {
     // the CLI reads `LANG` out of it.
     //
     // Measured on this machine against the packaged runtime, not inferred: a Simplified
-    // Chinese locale yields 18 routes and no foreign endpoint on the page, the same
+    // Chinese locale yields 22 routes and no foreign endpoint on the page, the same
     // catalogue `QIALIKE_REGION=cn` produces — which is the comparison made below, because
     // it pins the equivalence rather than a count that a CLI bump would move.
     const [locale, cn] = await Promise.all([bootLocale('zh_CN.UTF-8'), boot('cn')])

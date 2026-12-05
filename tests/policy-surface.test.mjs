@@ -145,6 +145,111 @@ describe.skipIf(!assembled)('the mounted secrets read guard', () => {
 })
 
 
+describe.skipIf(!assembled)('the protected-directory guard (CLI 0.16.4)', () => {
+  // THE LIST IS SEEDED IN THE FILE, NOT PUSHED BY THE TEST. `qialike.json` is written before the
+  // profile boots (see the probe), so these assertions say the guard is wired to the persisted
+  // section — the state a user who configured the directory with the CLI then launched this
+  // application is in. A test that pushed the list itself would pass on a build that never read it.
+  it('refuses a file inside a protected directory, and the denial names the policy', async () => {
+    const { report } = await probe()
+    const decision = report.decisions['read-protected']
+    expect(decision.kind, 'reading inside a protected directory must be refused').toBe('deny')
+    expect(decision.reachedNext).toBe(false)
+    // The copy is load-bearing: the harness's escalation hint would otherwise invite the model to
+    // ask for a wider mode that cannot help.
+    expect(decision.reason).toMatch(/off limits/u)
+    expect(decision.reason).toMatch(/sandbox_permissions cannot lift it/u)
+  })
+
+  it('covers writes as well, through the same waterfall', async () => {
+    const { report } = await probe()
+    expect(report.decisions['write-protected'].kind).toBe('deny')
+  })
+
+  it('bounds by separator, so a shared string prefix is not inside the root', async () => {
+    // The false positive that gets a fence disabled rather than fixed: `protected-tree-notes` starts
+    // with the protected path but is a different directory.
+    const { report } = await probe()
+    expect(report.decisions['read-protected-neighbour'].kind).toBe('allow')
+    expect(report.decisions['read-protected-neighbour'].reachedNext).toBe(true)
+  })
+
+  it('refuses a recursive tool rooted above the directory, and one rooted inside it', async () => {
+    const { report } = await probe()
+    // Above: the path itself is allowed, what it would WALK is not.
+    expect(report.decisions['grep-protected-parent'].kind).toBe('deny')
+    expect(report.decisions['grep-protected-parent'].reason).toMatch(/contains/u)
+    expect(report.decisions['grep-protected-inside'].kind).toBe('deny')
+    expect(report.decisions['grep-protected-inside'].reason).toMatch(/inside/u)
+  })
+
+  it('refuses a shell command that names the directory, and says it is a text check', async () => {
+    const { report } = await probe()
+    const decision = report.decisions['shell-protected']
+    expect(decision.kind).toBe('deny')
+    expect(decision.reason).toMatch(/no sandbox mode lifts it/u)
+    // The limitation has to be stated where the model reads it, or it will keep trying.
+    expect(decision.reason).toMatch(/NOT a sandbox/u)
+    // The control: an ordinary command still runs.
+    expect(report.decisions['shell-ordinary'].kind).toBe('allow')
+    expect(report.decisions['shell-ordinary'].reachedNext).toBe(true)
+  })
+
+  it('carries the list to the kernel layer, which is the half a tool fence cannot reach', async () => {
+    const { report } = await probe()
+    // `setProtectedRoots` exists only when the build-time patch applied. Without it the profile
+    // boots, the file tools still refuse, and the shell silently regains access — the exact shape
+    // that hides a missing layer.
+    expect(report.security.policy.hasSetter).toBe(true)
+    expect(report.security.policy.rootsAtBoot).toEqual([report.security.policy.seeded])
+  })
+})
+
+describe.skipIf(!assembled)('the Security settings route', () => {
+  it('reports the persisted list with a display form, and a directory listing', async () => {
+    const { report } = await probe()
+    expect(report.security.before.status).toBe(200)
+    expect(report.security.before.body.paths).toHaveLength(1)
+    // The stored form is absolute and canonical, the display form is `~`-shortened ONLY under the
+    // real home directory — this probe's tree is under the temp root, so the two agree here and
+    // the assertion is that they cannot drift into naming different directories.
+    expect(report.security.before.body.paths[0].path).toBe(report.security.policy.seeded)
+    expect(report.security.before.body.paths[0].display).toBe(report.security.policy.seeded)
+    const browse = report.security.browse.body.browse
+    expect(browse.display).toBe(report.security.policy.seeded)
+    expect(browse.parent).toBeDefined()
+    expect(Array.isArray(browse.entries)).toBe(true)
+  })
+
+  it('refuses the three paths a protection would break the agent with', async () => {
+    const { report } = await probe()
+    // Every refusal comes from the CLI's `checkProtectedPath`, not from a copy here.
+    expect(report.security.refuseHome.body.ok).toBe(false)
+    expect(report.security.refuseHome.body.message).toMatch(/home directory/u)
+    expect(report.security.refuseRoot.body.ok).toBe(false)
+    expect(report.security.refuseMissing.body.ok).toBe(false)
+    expect(report.security.refuseMissing.body.message).toMatch(/does not exist/u)
+  })
+
+  it('writes the file and the live policy together, then undoes both', async () => {
+    const { report } = await probe()
+    expect(report.security.add.body.ok).toBe(true)
+    // The file is the durable half …
+    expect(report.security.fileAfterAdd.protected_paths).toHaveLength(2)
+    expect(report.security.fileAfterAdd.protected_paths).toContain(report.security.policy.added)
+    // … and the live policy is the enforced one. A route that only wrote the file would leave the
+    // kernel mask one boot behind, which is the gap this assertion exists for.
+    expect(report.security.policy.rootsAfterAdd).toHaveLength(2)
+    expect(report.security.policy.rootsAfterAdd).toContain(report.security.policy.added)
+    expect(report.security.afterAdd.body.paths).toHaveLength(2)
+
+    expect(report.security.remove.body.ok).toBe(true)
+    expect(report.security.afterRemove.body.paths).toHaveLength(1)
+    expect(report.security.policy.rootsAfterRemove).toEqual([report.security.policy.seeded])
+  })
+})
+
+
 describe.skipIf(!assembled)('the retained sandbox posture', () => {
   /** §7.5's second claim, as a list rather than a reading of the YAML. */
   const RETAINED = [

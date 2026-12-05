@@ -139,6 +139,19 @@ describe.skipIf(!assembled)('the qialike bundle layer', () => {
     expect(html).not.toContain('dsh-client-ui-settings-account')
   })
 
+  it('serves the Security settings page from the row that also enforces it', async () => {
+    // THE SAME PACKAGE MUST APPEAR IN BOTH HALVES. `qialike-policy` mounts the tool fences and
+    // owns the list; its browser half registers the Settings → Security page. The module scanner
+    // only treats a row as a client row when the package's own manifest says so and its `./client`
+    // export resolves, so a missing either half leaves the page unreachable while every test of the
+    // API still passes — which is exactly the shape this assertion exists to catch.
+    const html = await (await fetch(`${origin}/`, { headers: { cookie } })).text()
+    expect(html).toContain('@qialike/qialike-desktop-policy')
+    // And the page is not a second implementation of the enforcement: the providers page keeps its
+    // own section, and neither replaces the other.
+    expect(html).toContain('@qialike/qialike-desktop-providers')
+  })
+
   it('serves qialike provider settings in place of the upstream models page', async () => {
     // The counter-assertion, and it has moved twice. It first checked that
     // disabling the account row had not taken the models page with it. It now

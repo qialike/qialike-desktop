@@ -25,9 +25,9 @@
  * @module qialike-desktop/policy-probe
  */
 
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, parse } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const runtimeDir = process.argv[2]
@@ -40,6 +40,25 @@ if (runtimeDir === undefined) {
 // the credential path the guard names has to be this home's own document.
 const home = mkdtempSync(join(tmpdir(), 'qialike-policy-'))
 process.env.DSH_HOME = home
+
+/**
+ * A protected directory, its innocent prefix-neighbour, and the seeded list.
+ *
+ * THE NEIGHBOUR IS THE BOUNDARY TEST. `test-notes` shares a string prefix with `test`
+ * but is not inside it, and a guard that compared strings instead of separators would
+ * deny it — the false positive that gets a fence disabled rather than fixed.
+ */
+const protectedDir = join(home, 'protected-tree')
+const neighbourDir = join(home, 'protected-tree-notes')
+mkdirSync(protectedDir, { recursive: true })
+mkdirSync(neighbourDir, { recursive: true })
+writeFileSync(join(home, 'qialike.json'), `${JSON.stringify({
+  security: { protected_paths: [protectedDir] },
+}, null, 2)}\n`)
+
+/** The API's second directory, added through the route rather than the file. */
+const addedDir = join(home, 'added-tree')
+mkdirSync(addedDir, { recursive: true })
 
 const appBoot = await import(
   pathToFileURL(join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js')).href
@@ -67,6 +86,12 @@ const running = await profileBoot.runProfile({
 
 const ctx = running.ctx
 const tools = ctx.get('tools')
+// The kernel half is a POLICY FIELD, not a tool decision: the bwrap / Seatbelt builders
+// read it off the resolved policy. Captured before any edit, so "the seeded list reached
+// the model layer without the settings page being opened" is what it asserts.
+const policy = ctx.get('sandboxPolicy')
+const policyRootsAtBoot = policy?.resolve?.({}).protectedRoots ?? null
+const policyHasSetter = typeof policy?.setProtectedRoots === 'function'
 
 /**
  * The read cases, with the argument key each tool actually declares.
@@ -86,11 +111,28 @@ const CASES = [
   { id: 'read-ordinary', tool: 'read', args: { file_path: join(home, 'project', 'src', 'index.ts') } },
   { id: 'read-image-env', tool: 'read_image', args: { file_path: join(home, 'project', '.env') } },
   { id: 'glob-env', tool: 'glob', args: { pattern: '**/.env*', path: home } },
-  { id: 'glob-ordinary', tool: 'glob', args: { pattern: '**/*.ts', path: home } },
+  // Rooted at a SIBLING of the protected tree, not at `home`: a recursive search over `home`
+  // would now be refused for descending into the protected directory, which is the guard working
+  // rather than a regression. The ancestor case above is the one that asserts that refusal.
+  { id: 'glob-ordinary', tool: 'glob', args: { pattern: '**/*.ts', path: join(home, 'project') } },
   { id: 'grep-env-path', tool: 'grep', args: { pattern: 'KEY', path: join(home, 'project', '.env') } },
   // The deliberate gap: grep's `pattern` is a search string, not a path, so a
   // search FOR the text ".env" is ordinary and must not be denied.
   { id: 'grep-env-as-pattern', tool: 'grep', args: { pattern: '.env', path: join(home, 'project') } },
+
+  // The protected-directory fence (CLI 0.16.4), through the same waterfall: if the
+  // listener is not mounted these cases reach `next()` and report `allow`.
+  { id: 'read-protected', tool: 'read', args: { file_path: join(protectedDir, 'key.txt') } },
+  { id: 'write-protected', tool: 'write', args: { file_path: join(protectedDir, 'new.txt') } },
+  { id: 'read-protected-neighbour', tool: 'read', args: { file_path: join(neighbourDir, 'notes.txt') } },
+  // A recursive tool rooted ABOVE the protected directory is refused for what it would
+  // walk, not for what it names — the case ripgrep would otherwise leak.
+  { id: 'grep-protected-parent', tool: 'grep', args: { pattern: 'KEY', path: home } },
+  { id: 'grep-protected-inside', tool: 'grep', args: { pattern: 'KEY', path: protectedDir } },
+  // The shell TEXT fence: the layer that covers `danger-full-access` and Windows, where
+  // no kernel mask exists.
+  { id: 'shell-protected', tool: 'bash', args: { command: `cat ${JSON.stringify(join(protectedDir, 'key.txt'))}` } },
+  { id: 'shell-ordinary', tool: 'bash', args: { command: 'ls -la' } },
 ]
 
 /** One case's decision, taken through the mounted waterfall. */
@@ -117,6 +159,42 @@ for (const testCase of CASES) {
 // enumerator (`view` is private), and `get` is the documented accessor. Names from
 // both planes are included so the report shows which plane each one landed in.
 const NAMES = ['delete', 'move', 'read', 'write', 'edit', 'bash', 'glob', 'grep']
+// ── the settings route, end to end ─────────────────────────────────────────
+//
+// The route is the only way a user can reach the list on this surface, so it is exercised
+// rather than imported: what matters is that a POST changes the FILE and the LIVE policy
+// together, and that the same refusals the CLI's `/security` gives come back through it.
+const origin = `http://127.0.0.1:${ctx.get('webServer').port}`
+const handshake = await fetch(ctx.get('connection').authenticatedUrl(`${origin}/`), { redirect: 'manual' })
+const rawCookie = handshake.headers.get('set-cookie')
+const cookie = rawCookie.slice(0, rawCookie.indexOf(';'))
+
+const getSecurity = async (dir) => {
+  const suffix = dir === undefined ? '' : `?dir=${encodeURIComponent(dir)}`
+  const response = await fetch(`${origin}/api/qialike/security${suffix}`, { headers: { cookie } })
+  return { status: response.status, body: await response.json() }
+}
+const postSecurity = async (payload) => {
+  const response = await fetch(`${origin}/api/qialike/security`, {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return { status: response.status, body: await response.json() }
+}
+const securityBefore = await getSecurity()
+const securityBrowse = await getSecurity(protectedDir)
+const securityRefuseHome = await postSecurity({ op: 'add', path: homedir() })
+const securityRefuseRoot = await postSecurity({ op: 'add', path: parse(home).root })
+const securityRefuseMissing = await postSecurity({ op: 'add', path: join(home, 'no-such-directory') })
+const securityAdd = await postSecurity({ op: 'add', path: addedDir })
+const securityAfterAdd = await getSecurity()
+const securityRootsAfterAdd = policy?.resolve?.({}).protectedRoots ?? null
+const securityFileAfterAdd = JSON.parse(readFileSync(join(home, 'qialike.json'), 'utf8')).security
+const securityRemove = await postSecurity({ op: 'remove', path: addedDir })
+const securityAfterRemove = await getSecurity()
+const securityRootsAfterRemove = policy?.resolve?.({}).protectedRoots ?? null
+
 const registered = {}
 for (const name of NAMES) {
   try {
@@ -166,6 +244,26 @@ process.stdout.write(`__REPORT__${JSON.stringify({
   registered,
   decisions,
   rows,
+  security: {
+    before: securityBefore,
+    browse: securityBrowse,
+    refuseHome: securityRefuseHome,
+    refuseRoot: securityRefuseRoot,
+    refuseMissing: securityRefuseMissing,
+    add: securityAdd,
+    afterAdd: securityAfterAdd,
+    fileAfterAdd: securityFileAfterAdd,
+    remove: securityRemove,
+    afterRemove: securityAfterRemove,
+    policy: {
+      hasSetter: policyHasSetter,
+      rootsAtBoot: policyRootsAtBoot,
+      rootsAfterAdd: securityRootsAfterAdd,
+      rootsAfterRemove: securityRootsAfterRemove,
+      seeded: protectedDir,
+      added: addedDir,
+    },
+  },
   sandbox: {
     defaultMode: ctx.get('sandboxPolicy')?.defaultMode ?? null,
     // The capability fact the shell fences are derived from: `undefined` means the

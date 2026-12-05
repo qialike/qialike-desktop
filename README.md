@@ -65,7 +65,7 @@ brought back from the same page. A route that holds only a key — set here, or 
 ## Which providers you are offered depends on your region
 
 The catalogue is scoped to where this machine is, so a mainland install is not offered providers it
-cannot reach or pay for. The rule is the one built into CLI `0.16.3`, and this application does not
+cannot reach or pay for. The rule is the one built into CLI `0.16.4`, and this application does not
 reimplement it — it mounts the CLI's model layer, so the two products always give the same answer.
 
 A machine whose system **interface language** is Simplified Chinese counts as mainland: providers
@@ -85,6 +85,40 @@ There is no region control in the interface — the key is edited by hand, and a
 the next launch. Prefer the file to the variable: an icon click on Windows or macOS inherits no shell
 environment.
 
+## Putting a directory off limits
+
+Directories outside the workspace are readable by default. **Settings → Security** names the ones the
+model must neither read nor write — client material, another checkout, `~/.ssh` — and the list is
+stored in `qialike.json` under `security.protected_paths`, so the terminal client sees the same list.
+
+The browser opens on your home directory (the workspace itself cannot be protected), offers `../` and,
+on Windows, the other drives. **Protect** on a row protects that directory, **Protect this directory**
+protects the one being shown, and a path typed by hand is accepted too. A directory is refused when it
+is the filesystem root or a drive root, your home directory, or anything covering the workspace —
+protecting one of those would present as a broken agent rather than as a boundary.
+
+Enforcement has two layers, and the file tools are only the first:
+
+| platform / mode | file tools | shell command text | processes a shell spawns |
+|---|---|---|---|
+| Linux + `workspace-write` | refused | refused | kernel mask: unreadable, writes fail with `Read-only file system` |
+| macOS + `workspace-write` | refused | refused | `(deny file-read* file-write*)` |
+| Linux (Landlock only) | refused | refused | **no mask**: Landlock cannot subtract from `/` |
+| Windows (any mode) | refused | refused | **no mask**: the ACL runner constrains writes only |
+| any platform + `danger-full-access` | refused | refused | **no mask**: the shell never enters the sandbox |
+
+The "shell command text" column is a **heuristic, not a sandbox**: it catches `~`, `$HOME`,
+`%USERPROFILE%`, either separator and either case, but not a path assembled at runtime
+(`$p = 'E:\test'; Get-ChildItem $p` defeats it). Recursive tools also refuse a parent of a protected
+directory, because `grep` / `glob` / `delete` would otherwise descend into it. MCP tools, plugin tools
+and code run under PTC mode are outside the path table. `danger-full-access` does not lift any of
+this: switching modes with Tab cannot revoke a statement you made on purpose.
+
+How well each row is verified differs. The Linux/bwrap mask was measured against real `bwrap` in the
+CLI's own release checks, and this application applies the same patch module — its suite pins that the
+edit still matches the bundled harness and that the mask is emitted after the workspace bind. The
+macOS Seatbelt rules are pinned as text and have never been executed on real hardware.
+
 ## What it shares with the CLI
 
 | Path | Shared? | Notes |
@@ -92,7 +126,7 @@ environment.
 | `~/.dsh/sessions/` | **Yes** | The session corpus. A session started in either product is openable in the other. |
 | `~/.dsh/storages/` | **Yes** | Workspace registry and session projections. |
 | `~/.dsh/.credentials.yaml` | **Yes** | API keys and authorization. |
-| `~/.dsh/qialike.json`, `~/.dsh/themes/` | **Yes** | Provider routes, the colour scheme, your own schemes. |
+| `~/.dsh/qialike.json`, `~/.dsh/themes/` | **Yes** | Provider routes, protected directories, the colour scheme, your own schemes. |
 | `~/.dsh/profiles/qialike-desktop/` | No | Only executable state: the package set, lockfile and patch layer. |
 | Harness settings, per profile | No | **Not shared.** A setting changed here does not appear in the CLI, and vice versa. |
 

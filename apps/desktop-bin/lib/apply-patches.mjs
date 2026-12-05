@@ -1,16 +1,17 @@
 /**
- * Apply the eight build-time patches to a farm.
+ * Apply the nine build-time patches to a farm.
  *
- * Three of them come from the qialike CLI's `harness-patches/` directory and are
- * imported by path; the other five live in this repository. All eight edit
+ * Four of them come from the qialike CLI's `harness-patches/` directory and are
+ * imported by path; the other five live in this repository. All nine edit
  * **copies in the farm**, never the harness checkout (DESIGN §3 D12).
  *
  * The count here said "five" until 2026-10-12, and by then it had been wrong for
  * two patches' worth of history. It is derived from the `applied[...]`
  * assignments below rather than from memory — those are the registry, and a patch
  * that is registered but uncounted is exactly how this drifted. It said "seven"
- * until the self-kill guard joined, which is the same rule applied again: this
- * comment is the one place the number is written down without being derived.
+ * until the self-kill guard joined, and "eight" until CLI 0.16.4's protected-roots
+ * patch joined, which is the same rule applied again: this comment is the one place
+ * the number is written down without being derived.
  *
  * The Web dist is the one input the farm does not carry, because it is read
  * straight from the checkout's build output. Its half of the `app-scheme` patch
@@ -64,6 +65,15 @@ const CLI_PATCH_MODULES = [
     id: 'policy-and-hygiene',
     relativePath: 'apps/tui-bin/harness-patches/policy-and-hygiene.mjs',
     requiredExports: ['patchPolicyAndHygiene'],
+  },
+  {
+    // The directories a user put off limits (`/security`) at the KERNEL layer. A tool-layer
+    // check cannot stop a process the model spawns, so the list reaches the bwrap / Seatbelt
+    // profile builders through `sandboxPolicy.setProtectedRoots`, which this patch adds — plus
+    // the model-facing sentence naming the list. CLI 0.16.4; see the module's own note.
+    id: 'protected-roots',
+    relativePath: 'apps/tui-bin/harness-patches/protected-roots.mjs',
+    requiredExports: ['patchProtectedRoots'],
   },
   {
     // Refuse a shell command that would kill this process. The command that
@@ -154,12 +164,20 @@ export async function applyHarnessPatches({ farmDir, version, log = () => {} }) 
   const policyAndHygiene = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[1])
   applied['policy-and-hygiene'] = policyAndHygiene.patchPolicyAndHygiene({ root: farmDir, log })
 
+  // The protected-directory mask, in the same order the CLI applies it: after the policy text
+  // edits (both touch `dsh-sandbox-policy`, with disjoint markers) and before the shell guard.
+  // It edits `dsh-sandbox-policy` and `dsh-sandbox-local`; a farm that skipped it still builds and
+  // still refuses the paths through the file tools — what silently disappears is the kernel half,
+  // which is the only half that covers a spawned process.
+  const protectedRoots = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[2])
+  applied['protected-roots'] = protectedRoots.patchProtectedRoots({ root: farmDir, log })
+
   // The shell tools must refuse a command that would kill the process running
   // them (see the module). No ordering relationship with the others: it edits the
   // tool packages' `execute()` and their `dshEnv` channel, while they edit sandbox,
   // policy and client-bundle text. It runs here — before the client-bundle edits —
   // so a failure in a security-relevant edit reports before one in a cosmetic one.
-  const noSelfKill = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[2])
+  const noSelfKill = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[3])
   applied['no-self-kill'] = noSelfKill.patchNoSelfKill({ root: farmDir, log })
 
   // The scheme rewrite runs last because it has no ordering relationship with the

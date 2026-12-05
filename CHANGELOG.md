@@ -11,6 +11,25 @@ clause saying what it means for the user. Do not wrap it, do not add a second se
 commit hash — engineering detail, evidence and open questions belong in the maintainers' own
 development record, which is not published with this repository.
 
+## [0.9.3] - 2026-12-05
+
+### Changed
+
+- **CLI `0.16.4`** — brings `/security` and the refreshed catalogue; the guards are mounted here.
+
+### Added
+
+- **Settings → Security puts directories off limits** — no file tool reaches them, in any mode.
+- **The kernel mask follows that list** — a confined shell cannot reach them on Linux or macOS.
+- **A shell command naming one is refused** — every mode and platform, from the command text.
+- **The browser reaches every Windows drive** — a drive root's parent row lists the other volumes.
+- **Four mainland platforms join the catalogue** — Qianfan, Hunyuan, Spark, Baichuan, new models.
+
+### Fixed
+
+- **Kimi For Coding points at the Kimi Code console** — inherited with the CLI's catalogue.
+- **The two DeepSeek alias rows say `alias`** — display names only; the ids are unchanged.
+
 ## [0.9.2] - 2026-11-30
 
 ### Changed

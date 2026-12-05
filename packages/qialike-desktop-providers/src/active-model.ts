@@ -2,7 +2,7 @@
  * The one model the composer is already using, resolved without touching the network.
  *
  * WHY THIS EXISTS. The model picker's trigger shows a name and a reasoning-effort label, and it
- * used to get both from the full catalogue — which meant the composer waited for all 57 provider
+ * used to get both from the full catalogue — which meant the composer waited for all 62 provider
  * groups and 2,063 models before it could say anything. Measured: 2,443 ms cold, dominated by the
  * live probes each credentialed route triggers (`qialike-bee-cn` 2,503 ms, `moonshotai-cn` 2,126 ms
  * on a first TLS handshake).

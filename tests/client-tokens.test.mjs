@@ -29,6 +29,7 @@ const BUNDLES = [
   'packages/qialike-desktop-providers/lib/client.js',
   'packages/qialike-desktop-brand/lib/client.js',
   'packages/qialike-desktop-theme/lib/client.js',
+  'packages/qialike-desktop-policy/lib/client.js',
 ]
 
 /** The harness's own token vocabulary, scanned once. */

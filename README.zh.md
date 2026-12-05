@@ -59,7 +59,7 @@ sha256sum -c SHA256SUMS
 
 ## 提供哪些供应商，取决于你所在的地区
 
-目录按本机所在地区收窄，所以国内安装不会看到用不了、也付不了费的 provider。规则由 CLI `0.16.3`
+目录按本机所在地区收窄，所以国内安装不会看到用不了、也付不了费的 provider。规则由 CLI `0.16.4`
 内置，本应用**不另写一份**——它挂载的就是 CLI 的模型层，两个产品给出的答案因此永远一致。
 
 系统**界面语言**是简体中文的机器按国内处理：此时托管在境外的 provider、以及自身目录里转售境外模型的
@@ -77,6 +77,37 @@ provider 都不会列入 Providers 页。`zh_TW` / `zh_HK` / `zh-MO` / `zh-Hant`
 界面上没有区域开关——文件手动编辑，改完下次启动生效。**优先用配置文件**：点图标启动不会继承终端里
 导出的环境变量。
 
+## 把某个目录设为禁区
+
+工作区之外的目录默认是可读的。**设置 → 安全**用来点名模型既不能读也不能写的目录——客户资料、另一个
+检出、`~/.ssh`——列表存放在 `qialike.json` 的 `security.protected_paths` 中，所以终端客户端看到的是
+同一份。
+
+浏览器从你的 home 目录开始（工作区本身不能保护），提供 `../`，在 Windows 上还列出其他盘符。行上的
+**保护**保护该目录，**保护当前目录**保护正在显示的这一层，也接受手填路径。以下情况会被拒绝：文件系统
+根或盘符根、你的 home 目录、以及任何覆盖工作区的路径——保护这些只会让 agent 看起来坏了，而不是形成
+边界。
+
+强制有两层，文件工具只是第一层：
+
+| 平台 / 模式 | 文件工具 | shell 命令文本 | shell 启动的进程 |
+|---|---|---|---|
+| Linux + `workspace-write` | 拒绝 | 拒绝 | 内核掩码：读不到，写入报 `Read-only file system` |
+| macOS + `workspace-write` | 拒绝 | 拒绝 | `(deny file-read* file-write*)` |
+| Linux（仅 Landlock） | 拒绝 | 拒绝 | **无掩码**：Landlock 无法从 `/` 里减掉目录 |
+| Windows（任何模式） | 拒绝 | 拒绝 | **无掩码**：ACL runner 只约束写入 |
+| 任意平台 + `danger-full-access` | 拒绝 | 拒绝 | **无掩码**：该模式下 shell 根本不进沙箱 |
+
+「shell 命令文本」这一列是**启发式，不是沙箱**：它能认出 `~`、`$HOME`、`%USERPROFILE%`、正反斜杠与
+大小写，但认不出运行时拼出来的路径（`$p = 'E:\test'; Get-ChildItem $p` 可绕过）。递归工具还会拒绝
+受保护目录的**父目录**，否则 `grep` / `glob` / `delete` 会自己走进去。MCP 工具、插件工具以及 PTC 模式
+下运行的代码不在路径参数表内。`danger-full-access` 不解除以上任何一条：用 Tab 切换模式，不能撤销你
+特意做出的声明。
+
+每一行的验证程度不同。Linux/bwrap 掩码在 CLI 自己的发布检查里用真实 `bwrap` 实测过，本应用应用
+同一个补丁模块——本仓的测试钉住它仍匹配所附带的 harness、且掩码排在 workspace bind 之后。macOS 的
+Seatbelt 规则只钉住了文本，尚未在真机上执行。
+
 ## 与 CLI 共享什么
 
 | 路径 | 是否共享 | 说明 |
@@ -84,7 +115,7 @@ provider 都不会列入 Providers 页。`zh_TW` / `zh_HK` / `zh-MO` / `zh-Hant`
 | `~/.dsh/sessions/` | **共享** | 会话语料。任一边开的会话，另一边都能打开。 |
 | `~/.dsh/storages/` | **共享** | workspace 注册表与会话投影。 |
 | `~/.dsh/.credentials.yaml` | **共享** | API key 与授权。 |
-| `~/.dsh/qialike.json`、`~/.dsh/themes/` | **共享** | provider 路由、配色方案、你自己的方案。 |
+| `~/.dsh/qialike.json`、`~/.dsh/themes/` | **共享** | provider 路由、受保护目录、配色方案、你自己的方案。 |
 | `~/.dsh/profiles/qialike-desktop/` | 独占 | 只有可执行状态：包集、lockfile、补丁层。 |
 | harness 设置（按 profile） | 独占 | **不共享。** 在这里改的设置不会出现在 CLI 里，反之亦然。 |
 

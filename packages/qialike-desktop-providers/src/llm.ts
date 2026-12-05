@@ -3,7 +3,7 @@
  *
  * WHAT THIS ROW IS. The qialike CLI already implements everything the desktop
  * needs from a model layer: an OpenAI-compatible adapter covering four wire
- * protocols, a 44-entry provider template catalogue, three loadable gateway
+ * protocols, a 48-entry provider template catalogue, three loadable gateway
  * groups, and a reasoning-effort catalogue. That implementation is host-side and
  * UI-agnostic — it talks to `ctx.llm` and reads `qialike.json`, never to Ink —
  * so the desktop re-hosts it instead of reimplementing it (DESIGN §7.2, and the

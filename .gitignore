@@ -42,6 +42,13 @@ node_modules/
 # generated from the CLI's sources by `cli-policy.mjs` — and stay ignored, which is
 # why this exception names one file rather than the directory.
 !/packages/qialike-desktop-policy/lib/index.js
+# From CLI 0.16.4 the same row also owns the protected-directory list: the settings
+# API (the route plus the directory browser) and the one `qialike.json` section the
+# compiled guard reads. Both are hand-written, both are imported by `index.js`, and
+# a fresh checkout missing either would place a policy package that throws on its
+# first tool call — the failure `tests/handwritten-files.test.mjs` exists to catch.
+!/packages/qialike-desktop-policy/lib/security-api.js
+!/packages/qialike-desktop-policy/lib/config-shim.js
 # Same split again in the theme package: `palettes.js` is generated from the CLI's
 # sources, while the token mapping, the row and the picker are hand-written.
 !/packages/qialike-desktop-theme/lib/index.js

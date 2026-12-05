@@ -3,7 +3,7 @@
  *
  * THE PROBLEM, MEASURED. `dsh-client-ui-model-selection` built the entire model catalogue during
  * startup — `ModelDirectoryResolver`'s constructor called `this.catalog.load()`, which reaches
- * `session/modelCatalog`, asks all 57 registered providers for their models and resolves metadata
+ * `session/modelCatalog`, asks all 62 registered providers for their models and resolves metadata
  * for all 2,063 of them. Every route holding a credential is probed. Measured here: 2,443 ms cold,
  * dominated by two first-TLS handshakes (`qialike-bee-cn` 2,503 ms, `moonshotai-cn` 2,126 ms);
  * 220 ms warm. A user with DeepSeek and Moonshot configured and DeepSeek selected waits on Moonshot

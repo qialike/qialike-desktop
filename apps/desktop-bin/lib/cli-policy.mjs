@@ -1,10 +1,10 @@
 /**
- * Compile the CLI's two policy modules into our own package.
+ * Compile the CLI's policy modules into our own package.
  *
- * WHY THIS EXISTS AT ALL. The secrets read guard and the shell fences live in
- * `read-policy.ts` and `bash-policy.ts` in the qialike checkout, and DESIGN §7.5
- * requires their semantics here. The obvious move — import them — does not work,
- * twice over:
+ * WHY THIS EXISTS AT ALL. The secrets read guard, the shell fences and — from CLI 0.16.4 — the
+ * protected-directory guard live in `read-policy.ts`, `bash-policy.ts` and `security-paths.ts` in the
+ * qialike checkout, and DESIGN §7.5 requires their semantics here. The obvious move — import them —
+ * does not work, twice over:
  *
  *   · `@qialike/qialike-app` exports `./read-policy` nowhere. It is a *source*
  *     module, bundled by the CLI's own build into its root entry.
@@ -37,10 +37,37 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 
-/** The sources to compile, and the names they take in our package. */
+/**
+ * The sources to compile, and the names they take in our package.
+ *
+ * THE FIRST TWO ARE SELF-CONTAINED; THE THIRD IS NOT, AND THAT IS WHY IT CARRIES A REWRITE TABLE.
+ * `security-paths.ts` (CLI 0.16.4) is the protected-directory guard. Unlike the other two it reads
+ * its list from `qialike.json` and asks the shell fence whether a tool is a shell, so its emitted
+ * module would otherwise import `./config.ts` and `./bash-policy.ts` — neither of which exists in
+ * this package (the first is not compiled at all; the second is emitted as `.js`).
+ *
+ * So each specifier is rewritten to a module THIS package carries, and the surviving-import check
+ * below is narrowed to exactly that pair instead of being dropped:
+ *
+ *   · `./bash-policy.ts` -> `./bash-policy.js`, the module the step already emits;
+ *   · `./config.ts`      -> `./config-shim.js`, hand-written here: `configPath` / `readSection` /
+ *     `writeSection` over `$DSH_HOME/qialike.json`, which is the whole surface the guard uses.
+ *     Compiling the CLI's `config.ts` instead would drag `yaml` and its migration machinery into a row
+ *     whose job is to decide one tool call — and would give this build a second copy of a writer that
+ *     must keep agreeing with the CLI's (see the shim's own note).
+ */
 const SOURCES = [
   { from: 'read-policy.ts', to: 'read-policy.js' },
   { from: 'bash-policy.ts', to: 'bash-policy.js' },
+  {
+    from: 'security-paths.ts',
+    to: 'security-paths.js',
+    rewrites: {
+      './config.ts': './config-shim.js',
+      './bash-policy.ts': './bash-policy.js',
+    },
+    allowedImports: ['./config-shim.js', './bash-policy.js'],
+  },
 ]
 
 /** Where the sources sit inside the qialike checkout. */
@@ -117,21 +144,33 @@ export function compileCliPolicy({ qialike, outDir, log = () => {} }) {
       )
     }
 
+    // The imports are rewritten BEFORE the assertion, so what is checked is the module
+    // this package will actually carry rather than the CLI's own specifiers.
+    let outputText = result.outputText
+    for (const [from, to] of Object.entries(source.rewrites ?? {})) {
+      outputText = outputText.replaceAll(`'${from}'`, `'${to}'`).replaceAll(`"${from}"`, `"${to}"`)
+    }
+
     // The one property the mount depends on, asserted against the artifact. A
     // surviving runtime import would mean the module is not the pure decision
     // function this package mounts, and on a TUI-only specifier it would drag a
-    // terminal UI into the Host.
-    const survivingImports = [...result.outputText.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gmu)]
+    // terminal UI into the Host. Node builtins are fine — they are not a dependency
+    // the Host has to resolve — and a source with a declared rewrite may name
+    // exactly the local modules it was rewritten to.
+    const allowed = new Set(source.allowedImports ?? [])
+    const survivingImports = [...outputText.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gmu)]
       .map((match) => match[1])
+      .filter((specifier) => !specifier.startsWith('node:') && !allowed.has(specifier))
     if (survivingImports.length > 0) {
       throw new Error(
         `qialike-desktop: ${SOURCE_DIR}/${source.from} compiled to a module with runtime imports `
         + `(${survivingImports.join(', ')}). This package mounts it into the Host process, where those would `
-        + 'have to resolve and where a terminal UI must never be pulled in. Check for a non-type import.',
+        + 'have to resolve and where a terminal UI must never be pulled in. Check for a non-type import, or '
+        + 'declare the specifier in SOURCES\' `rewrites`/`allowedImports` if this package really carries it.',
       )
     }
 
-    const text = BANNER(source.from) + result.outputText
+    const text = BANNER(source.from) + outputText
     const destination = join(outDir, source.to)
     // Written only when the content changed, so a rebuild does not churn mtimes and
     // produce a diff in files nobody edited.

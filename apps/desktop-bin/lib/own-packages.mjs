@@ -137,13 +137,17 @@ export const EXPORT_PACKAGE = '@qialike/qialike-desktop-export'
 /**
  * Files a package needs beyond its `main`, checked before it is placed.
  *
- * The policy package's `lib/index.js` is hand-written, but the two modules it
+ * The policy package's `lib/index.js` is hand-written, but the three modules it
  * imports are *compiled* from the CLI's sources at build time
  * (`apps/desktop-bin/lib/cli-policy.mjs`). A fresh checkout therefore has the entry
- * point and neither dependency, and the main-only check would place the package
+ * point and none of the dependencies, and the main-only check would place the package
  * happily — moving the failure from the build to the first tool call, in a process
  * whose whole job is to decide whether to allow that call. Declaring them here is
  * what keeps "don't place a half-built package" true for it.
+ *
+ * `security-paths.js` joined them with CLI 0.16.4: it is the protected-directory guard,
+ * compiled from `security-paths.ts` by the same step, so it exists in exactly the same
+ * "only after a build" state as the other two.
  */
 export const OWN_PACKAGES = [
   { name: '@qialike/qialike-desktop-app', dir: 'packages/qialike-desktop-app' },
@@ -152,7 +156,7 @@ export const OWN_PACKAGES = [
   {
     name: POLICY_PACKAGE,
     dir: 'packages/qialike-desktop-policy',
-    requires: ['lib/read-policy.js', 'lib/bash-policy.js'],
+    requires: ['lib/read-policy.js', 'lib/bash-policy.js', 'lib/security-paths.js'],
   },
   {
     name: THEME_PACKAGE,

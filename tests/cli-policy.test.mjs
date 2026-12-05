@@ -138,18 +138,29 @@ describe.skipIf(!compiled)('the compiled shell fences', () => {
 
 describe.skipIf(!compiled)('the compiled artifacts', () => {
   it('carry no runtime import, and no TUI reference in their code', () => {
-    // The property that makes compiling these two files safe. A non-type import
-    // would have to resolve inside the Host process — and on `ink` or `react` it
-    // would drag a terminal UI into a Node-mode child, which is what §7.5 forbids and
-    // what the `ui-free-shared` gate guards at the source. This asserts the artifact.
+    // The property that makes compiling these files safe. A non-type import would have
+    // to resolve inside the Host process — and on `ink` or `react` it would drag a
+    // terminal UI into a Node-mode child, which is what §7.5 forbids and what the
+    // `ui-free-shared` gate guards at the source. This asserts the artifact.
     //
-    // The banner names `ink` and `react` on purpose, explaining why the module is
-    // compiled rather than imported, so the check runs against the code with comments
-    // removed. Grepping the raw text would match the explanation and teach the next
-    // reader to weaken the assertion.
-    for (const file of ['read-policy.js', 'bash-policy.js']) {
+    // `security-paths.js` (CLI 0.16.4) is the one module allowed to keep imports, and the
+    // list is exact rather than open: the CLI's own `bash-policy` and the hand-written
+    // `config-shim` this package carries. A module that kept `./config.ts` would fail at
+    // boot inside the process that decides tool calls, which is why the rewrite is
+    // asserted by NAME instead of trusting the compile.
+    const ALLOWED_IMPORTS = {
+      'read-policy.js': [],
+      'bash-policy.js': [],
+      'security-paths.js': ['node:fs', 'node:os', 'node:path', './config-shim.js', './bash-policy.js'],
+    }
+    for (const [file, allowed] of Object.entries(ALLOWED_IMPORTS)) {
       const text = readFileSync(join(LIB, file), 'utf8')
-      expect([...text.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gmu)], file).toEqual([])
+      const imports = [...text.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gmu)].map((match) => match[1])
+      expect(imports, file).toEqual(allowed)
+      // The banner names `ink` and `react` on purpose, explaining why the module is
+      // compiled rather than imported, so the check runs against the code with comments
+      // removed. Grepping the raw text would match the explanation and teach the next
+      // reader to weaken the assertion.
       const code = text.replace(/\/\*[\s\S]*?\*\//gu, '').split('\n')
         .filter((line) => !/^\s*\/\//u.test(line)).join('\n')
       expect(code, file).not.toMatch(/\bink\b|\breact\b/u)
@@ -164,6 +175,9 @@ describe.skipIf(!compiled)('the compiled artifacts', () => {
     const text = readFileSync(join(LIB, 'read-policy.js'), 'utf8')
     expect(text).toMatch(/GENERATED — do not edit/u)
     expect(text).toContain('qialike-app/src/read-policy.ts')
+    // The security guard's banner names ITS source, so a reader who lands in the compiled
+    // file knows which checkout module to fix rather than guessing from the symbols.
+    expect(readFileSync(join(LIB, 'security-paths.js'), 'utf8')).toContain('qialike-app/src/security-paths.ts')
   })
 
   it('are exactly what the compile step produces from the sources', () => {
@@ -173,7 +187,7 @@ describe.skipIf(!compiled)('the compiled artifacts', () => {
     // comparing bytes answers both without mutating the tree under test.
     const scratch = join(ROOT, '.build-scratch', 'cli-policy-freshness')
     compileCliPolicy({ qialike: qialikeRoot(), outDir: scratch })
-    for (const file of ['read-policy.js', 'bash-policy.js']) {
+    for (const file of ['read-policy.js', 'bash-policy.js', 'security-paths.js']) {
       expect(readFileSync(join(LIB, file), 'utf8'), file).toBe(readFileSync(join(scratch, file), 'utf8'))
     }
   })

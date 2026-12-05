@@ -83,8 +83,9 @@ export const API_PATH = '/api/qialike/providers'
 /**
  * Where the composer's own model lookup is served.
  *
- * Separate from {@link API_PATH} on purpose: that one describes the whole catalogue (57 groups,
- * 2,063 models), this one describes a single selection and is cheap enough to answer during
+ * Separate from {@link API_PATH} on purpose: that one describes the whole mounted catalogue (62
+ * routes, 2,379 declared models as of CLI 0.16.4), this one describes a single selection and is
+ * cheap enough to answer during
  * startup. One handler per concern is also what keeps the slow one from being accidentally reached
  * on the fast path.
  */
@@ -124,11 +125,11 @@ const GATEWAY_GROUPS: readonly { key: string, routes: readonly string[] }[] = [
  * The page has to walk this rather than `PROVIDER_TEMPLATES` alone. The group
  * routes are registered in the adapter by their own plugins, so they appear in
  * `llm.listProviders()` — but they are not in the core list, and a page built
- * from the core list alone therefore lists 44 template rows against the 58 routes
+ * from the core list alone therefore lists 48 template rows against the 62 routes
  * the model layer serves. The fifteen group routes, and the builtin, would be
  * selectable in the chat composer and absent from the settings page.
  *
- * 58 IS THE MOUNTED TOTAL, NOT THE TABLE TOTAL (CLI 0.16.1): 44 core templates,
+ * 62 IS THE MOUNTED TOTAL, NOT THE TABLE TOTAL (CLI 0.16.4): 48 core templates,
  * minus the two Bee rows their own switch withdraws, plus the builtin route, plus
  * the fifteen group routes. On a mainland machine the region rule then withholds
  * every route whose endpoint is not hosted there, so the same page shows far fewer

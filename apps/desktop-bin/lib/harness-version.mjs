@@ -592,8 +592,63 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  * no subpath appeared or disappeared — which is the check whose absence shipped a broken provider row
  * at 0.16.1. `tests/catalogue-expectation.test.mjs` and `tests/provider-catalogue.test.mjs` resolve
  * every catalogue member through that map, so a real change here fails by name.
+ *
+ * 0.16.4 IS THE FIRST CLI RELEASE SINCE 0.16.1 WHOSE SUBPATH SURFACE GREW, AND THE FIRST ONE THIS
+ * APPLICATION HAD TO MOUNT CODE FOR RATHER THAN ONLY DATA. It carries two batches under one version:
+ * `/security` (user-named directories the model must not read or write) and a provider-catalogue
+ * refresh. Both reach this product, and differently.
+ *
+ * THE SECURITY FEATURE IS THE ONE THAT NEEDED WIRING. The CLI puts the list in
+ * `qialike.json → security.protected_paths`, fences every file tool in `src/security-paths.ts`, and
+ * pushes the same list onto `sandboxPolicy.setProtectedRoots` so a build-time patch can turn it into
+ * a bwrap tmpfs mask / Seatbelt deny rule. None of that arrives by itself here: the desktop does not
+ * mount the CLI's root entry (it imports `ink` and `react`), so every consumer of those decisions had
+ * to be rebuilt on this side:
+ *
+ *   · `security-paths.ts` is now the third module `cli-policy.mjs` compiles. It is the first one that
+ *     is not self-contained — it reads the config and asks `isShellTool` — so the step rewrites its
+ *     two specifiers to modules THIS package carries (`./bash-policy.js`, and a hand-written
+ *     `config-shim.js` over the one section it owns) and asserts the result names nothing else. A
+ *     compile that silently kept `./config.ts` would fail at boot in a process whose job is deciding
+ *     tool calls.
+ *   · the policy row mounts two more fences, both mode-independent: the path fence for every file
+ *     tool, and the command-text fence for shells (which is the only layer in `danger-full-access`
+ *     and on Windows). Both come from the CLI's own functions, so the rules cannot drift.
+ *   · `apps/tui-bin/harness-patches/protected-roots.mjs` is imported by path and applied by
+ *     `apply-patches.mjs`, which takes the patch count from eight to nine. Without it
+ *     `setProtectedRoots` does not exist and the kernel half silently disappears — the profile boots
+ *     and the file tools still refuse, which is exactly the shape that hides a missing layer.
+ *   · the row pushes the list at boot and after every edit, so the mask is in place before a session's
+ *     first shell call rather than after someone opens Settings.
+ *   · the settings surface is NEW here, because `/security` is a TUI command: a Settings → Security
+ *     page with the CLI's directory browser (including its 0.16.4 Windows multi-drive rule), the two
+ *     refusals that matter (workspace, home) coming from `checkProtectedPath`, and the gap statement
+ *     the README table carries. The browser is the one piece reimplemented rather than compiled,
+ *     because the CLI's lives inside an Ink module.
+ *
+ * THE CATALOGUE REFRESH ARRIVES AS DATA AND MOVES COUNTS. Measured against the 0.16.3 build staged in
+ * `dist/runtime`: `llm.js` (152,066 -> 159,638 bytes), `models.js`, `index.js`, `china-gateways.js`,
+ * `foreign-gateways.js` and `selftest.js` differ, `security.js` is new, and `opencode.js`,
+ * `theme-plugin.js`, `fs-tools.js` and `sessions.js` are byte-identical. `PROVIDER_TEMPLATES` goes
+ * 44 -> 48 (Baidu Qianfan, Tencent Hunyuan, iFlytek Spark, Baichuan), all templates 59 -> 63, the
+ * catalogue total with the builtin 60 -> 64, and the MOUNTED set — the two Bee rows their own switch
+ * withdraws — 58 -> 62. On a mainland machine the visible catalogue goes 18 -> 22 providers and
+ * 216 -> 252 model entries. None of that is re-derived here — this build mounts the
+ * CLI's `llm` module — but every count this repository had written down moved with it, and
+ * `tests/region-scope.test.mjs` pins the mounted total through the real boot rather than through a
+ * table, so it fails by name if the delegation ever stops working.
+ *
+ * TWO FIXES IN THE BATCH DO NOT REACH THIS PRODUCT, and saying so is the point of a re-check. The
+ * Kimi For Coding key link now points at the Kimi Code console; this page never rendered
+ * `keyUrlFor`, so nothing here changed. The two DeepSeek alias rows gained `(alias → V4.1 Flash)` in
+ * their display NAME only, which arrives with the catalogue and needs no code here.
+ *
+ * WHAT WAS CHECKED RATHER THAN ASSUMED: every member `types/qialike-app.d.ts` declares still resolves;
+ * the package's `exports` map gained `./security` and lost nothing, so no subpath this build imports
+ * moved (the 0.16.1 lesson); and `security-paths.ts` compiles with only its two expected imports,
+ * which `tests/cli-policy.test.mjs` asserts against the emitted artifact.
  */
-export const CLI_VERSION = '0.16.3'
+export const CLI_VERSION = '0.16.4'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {

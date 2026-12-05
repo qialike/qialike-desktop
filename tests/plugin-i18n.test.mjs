@@ -68,6 +68,13 @@ const BUNDLES = [
     namespace: 'qialike-theme',
     dynamicLookups: {},
   },
+  {
+    // The Security page (CLI 0.16.4). Its two formatters are called with the path the Host actually
+    // saved, so neither is a dynamic KEY lookup — the keys themselves are literals.
+    file: join(ROOT, 'packages', 'qialike-desktop-policy', 'lib', 'client.js'),
+    namespace: 'qialike-security',
+    dynamicLookups: {},
+  },
 ]
 
 /**
@@ -155,7 +162,7 @@ describe('our plugins’ dictionaries', () => {
   it('are found, so this suite cannot pass by reading nothing', () => {
     // The failure mode of a source-scanning test is finding nothing and reporting
     // success, so the shapes it depends on are asserted before they are used.
-    expect(loaded).toHaveLength(2)
+    expect(loaded).toHaveLength(3)
     for (const bundle of loaded) {
       expect(Object.keys(bundle.en).length, `${bundle.namespace} en entries`).toBeGreaterThan(10)
       expect(bundle.sites.literal.length, `${bundle.namespace} literal lookups`).toBeGreaterThan(10)
