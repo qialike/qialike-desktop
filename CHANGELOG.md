@@ -10,6 +10,12 @@ clause saying what it means for the user. Do not wrap it, do not add a second se
 commit hash — engineering detail, evidence and open questions belong in the maintainers' own
 development record, which is not published with this repository.
 
+## [0.9.4] - 2026-12-05
+
+### Changed
+
+- **CLI `0.16.5`** — it reworks only the CLI's own `qialike upgrade`; the model layer and catalogue mounted here are untouched, so nothing behaves differently.
+
 ## [0.9.3] - 2026-12-05
 
 ### Changed

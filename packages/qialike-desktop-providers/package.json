@@ -1,7 +1,7 @@
 {
   "name": "@qialike/qialike-desktop-providers",
   "description": "The qialike desktop provider catalogue: the CLI's model layer re-hosted as rows this profile can mount, one subpath per loadable group",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "private": true,
   "license": "MIT",
   "type": "module",
