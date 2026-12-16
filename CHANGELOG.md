@@ -1,7 +1,6 @@
 # Changelog
 
-Notable changes to Qialike Desktop, newest first. **This file starts at 0.9.0**, the first
-release whose source is published in this repository.
+> Directories the model must not read or write: Settings -> Security -> select a directory
 
 Versioning is [SemVer](https://semver.org/).
 
