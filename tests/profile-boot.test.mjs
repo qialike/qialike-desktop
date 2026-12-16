@@ -136,7 +136,17 @@ describe.skipIf(!assembled)('the qialike bundle layer', () => {
     // is gone is the only check that the two halves stayed in step — the preload
     // is not exercised in this environment, so nothing else would notice.
     const html = await (await fetch(`${origin}/`, { headers: { cookie } })).text()
-    expect(html).not.toContain('dsh-client-ui-settings-account')
+    // Assert on the mounted entries and bundled client files, not on the bare package name: in
+    // harness 0.3.0 `dsh-deepseek-chat-import` lists `ui-settings-account` in its optional
+    // `dsh.client.inject` table, so the string appears in the boot graph while no account plugin is
+    // loaded. The entry id and the combo URL are what prove the module is actually mounted.
+    for (const id of [
+      '@deepseek-ai/dsh-client-ui-settings-account',
+      '@deepseek-ai/dsh-client-ui-account-notifications',
+    ]) {
+      expect(html).not.toContain(`"id":"${id}"`)
+      expect(html).not.toContain(`${id}/client.js`)
+    }
   })
 
   it('serves the Security settings page from the row that also enforces it', async () => {

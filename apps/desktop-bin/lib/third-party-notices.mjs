@@ -7,10 +7,11 @@
  * reading an artifact instead of assuming the rule held: a package whose bytes are INLINED into a
  * bundle leaves no package behind to carry its text.
  *
- * The case that exposed it is KaTeX. Its twenty font files sit in
- * `dsh-web-frontend/dist/assets/fonts/` beside Inter, JetBrains Mono and Montserrat — and beside
- * those three are `LICENSE-Inter.txt`, `LICENSE-JetBrainsMono.txt` and `Montserrat-OFL.txt`, while
- * KaTeX has nothing. Its code and its `@font-face` rules were compiled into a vendor CSS bundle, so
+ * The case that exposed it is KaTeX. Its twenty font files now sit in
+ * `dsh-client-ui-primitives/lib/assets/vendor/katex/dist/fonts/` (0.3.0 moved them out of the
+ * web frontend dist) with no licence file beside them, while Inter, JetBrains Mono and Montserrat
+ * in `dsh-web-frontend/dist/assets/fonts/` have `LICENSE-Inter.txt`, `LICENSE-JetBrainsMono.txt`
+ * and `Montserrat-OFL.txt`. Its code and its `@font-face` rules were compiled into a vendor CSS bundle, so
  * the `katex` package is not in the tree at all and its MIT notice travelled nowhere. Measured on
  * 0.4.9's Linux artifact: 25 font files, 3 licences.
  *
@@ -58,7 +59,7 @@ const INLINED = [
     // files under the SIL Open Font License 1.1. Both are reproduced below, because an artifact
     // that carries the stricter reading cannot be wrong under the looser one.
     fontLicence: 'SIL OFL 1.1 (as attributed by downstream redistributors)',
-    evidence: 'fonts present in the web frontend bundle with no package alongside',
+    evidence: 'KaTeX font files present in ui-primitives vendor assets with no licence alongside',
     text: `The MIT License (MIT)
 
 Copyright (c) 2013-2020 Khan Academy and other contributors
@@ -312,12 +313,27 @@ export function surveyPackages(nodeModules) {
   return found.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** The font files an artifact carries, relative to the runtime tree. */
+/**
+ * The font files an artifact carries, grouped by the directory that holds them.
+ *
+ * TWO DIRECTORIES SINCE HARNESS 0.3.0. The Web frontend dist carries Inter, JetBrains Mono and
+ * Montserrat; KaTeX's twenty faces moved out of it into `ui-primitives/lib/assets/vendor/katex`,
+ * which is a package the runtime tree de-links like any other. Both are in the artifact, so both
+ * are counted here — and neither KaTeX directory carries a licence file, which is why its text
+ * still travels in {@link INLINED}.
+ */
 function fontsIn(runtimeDir) {
-  const root = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'assets', 'fonts')
-  if (!existsSync(root)) return { dir: undefined, files: [] }
-  const files = readdirSync(root).filter((name) => /\.(woff2?|ttf|otf)$/iu.test(name))
-  return { dir: root, files: files.sort() }
+  const roots = [
+    join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'assets', 'fonts'),
+    join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-client-ui-primitives', 'lib', 'assets', 'vendor', 'katex', 'dist', 'fonts'),
+  ]
+  const groups = []
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    const files = readdirSync(root).filter((name) => /\.(woff2?|ttf|otf)$/iu.test(name))
+    if (files.length > 0) groups.push({ dir: root, files: files.sort() })
+  }
+  return groups
 }
 
 /**
@@ -328,7 +344,7 @@ function fontsIn(runtimeDir) {
  */
 export function composeNotices({ runtimeDir, repositoryNotice, version }) {
   const packages = surveyPackages(join(runtimeDir, 'node_modules'))
-  const fonts = fontsIn(runtimeDir)
+  const fontGroups = fontsIn(runtimeDir)
   const withoutText = packages.filter((entry) => !entry.hasText)
   const lines = []
 
@@ -415,7 +431,7 @@ export function composeNotices({ runtimeDir, repositoryNotice, version }) {
     lines.push(`${members.length} packages, © ${family.holder}. The licence file lives at the monorepo root.`, '')
     lines.push('```text', family.text.trimEnd(), '```', '')
   }
-  if (fonts.files.length > 0) {
+  for (const fonts of fontGroups) {
     // A DISPLAY PATH, SO IT IS SPELLED ONE WAY ON EVERY HOST. `relative()` returns the host's
     // separator, and this string goes into a Markdown document that ships in the artifact: built on
     // Windows it read `node_modules\@deepseek-ai\dsh-web-frontend\dist\assets\fonts`, so the same

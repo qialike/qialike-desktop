@@ -40,7 +40,7 @@ import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 
-import { connectionOf, webServerOf } from './harness-context.ts'
+import { entryUrlOf, webServerOf } from './harness-context.ts'
 import { installQuitInspection, type QuitInspection } from './quit-inspection.ts'
 
 /** The shell's quit question, answered once per request. */
@@ -211,15 +211,19 @@ export async function main(options: {
   // Read the bound port back rather than echoing the requested one: the profile
   // may be configured to bind port 0, and the shell's proxy must forward to
   // whatever was actually bound.
-    // THE URL COMES FROM `connection.authenticatedUrl()` AGAIN, FOR THE FOURTH TIME.
-    //
-    // The interface history is worth keeping because every step fails at BOOT rather than at compile
-    // time, so a build that typechecks proves nothing: a method here up to 0.2.1-rc.2; a
-    // `webserver/entry-url` event that `dsh-authentication-token` subscribed to in 0.2.1-rc.3 and
-    // 0.2.2-rc.3; and now the method again, with that package deleted. `packages/bundle/web-app`
-    // announces its own address with `connection.authenticatedUrl(webUrl)`, which is what makes this
-    // the supported path rather than a fallback.
-    const url = connectionOf(ctx).authenticatedUrl(`http://127.0.0.1:${String(webServer.port)}`)
+  // THE URL COMES FROM THE PLUGINS THAT MINT ONE, NOT FROM A METHOD ON `connection`.
+  // Harness 0.3.0 moved token minting behind the `webserver/entry-url` event again (0.2.2-rc.5 had
+  // briefly put the method back): the authentication plugin pushes
+  // `{ label: 'dsh web', url: auth.authenticatedUrl(baseUrl) }` into a table the emitter supplies.
+  // The old `connection.authenticatedUrl()` call throws `not a function` during boot.
+  const url = entryUrlOf(ctx, `http://127.0.0.1:${String(webServer.port)}`)
+  if (url === undefined) {
+    throw new Error(
+      'qialike-desktop-host: no plugin supplied an entry URL for this profile, so the shell has no '
+      + 'authenticated address to open. The bundle row that mints one (@deepseek-ai/dsh-authentication-token) '
+      + 'is missing or disabled — check the composed layers and any patch row that disables it.',
+    )
+  }
   // THE PEER IS BACK, FOR THE THIRD TIME IN THIS INTERFACE'S HISTORY.
   //
   // rc.3 made it `collectIndexInjections(peer)` and `dsh-api-remote-access` read `peer.principal`;

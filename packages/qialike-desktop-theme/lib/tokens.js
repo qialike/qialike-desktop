@@ -110,8 +110,12 @@ export const TOKEN_MAP = Object.freeze({
     '--dsw-alias-interactive-bg-hover',
     '--dsw-alias-interactive-bg-hover-solid',
     '--dsw-alias-onboarding-secondary-fill',
-    '--dsw-alias-fill-l1',
-    '--dsw-alias-fill-l2',
+    // `--dsw-alias-fill-l1` / `-l2` WERE HERE AND THE HARNESS RETIRED THEM IN 0.3.0. The last
+    // consumer (`ui-jobs`' job rows) moved to `bg-layer-2`/`bg-layer-3`, and the token names no
+    // longer occur anywhere in the harness's client styles — the token-mapping test caught the
+    // assignment to variables nothing declares. `appearance-selected-fill` is the same rung for
+    // the theme picker's selected cube (declared as `button-ghost-active-fill`, already here).
+    '--dsw-alias-appearance-selected-fill',
     '--dsw-alias-bg-mask-1',
     '--dsw-alias-bg-mask-2',
     '--dsw-alias-bg-mask-3',
@@ -189,6 +193,9 @@ export const TOKEN_MAP = Object.freeze({
     '--dsw-alias-border-l4',
     '--dsw-alias-interactive-bg-active',
     '--dsw-specific-sidebar-nav-item-active',
+    // The theme picker's selected-cube border: 0.3.0 tokenised it from a static ramp step into
+    // an alias, and it carries the same "this one is selected" meaning as the active fills above.
+    '--dsw-alias-appearance-selected-border',
   ],
 
   /**
@@ -496,28 +503,28 @@ export const FIXED_DARK_SURFACES = Object.freeze([
     token: '--dsw-alias-tooltip-bg',
     label: 'var(--dsw-static-neutral-bluish-00)',
     labelHex: '#ffffff',
-    source: 'packages/client/ui-primitives/src/Tooltip.module.css',
+    source: 'packages/client/ui-primitives/src/client/Tooltip.module.css',
     why: 'the surface is an alias, but its label is the static white declared on the next line',
   },
   {
     token: '--dsw-alias-tooltip-key-bg',
     label: 'var(--dsw-static-neutral-bluish-00)',
     labelHex: '#ffffff',
-    source: 'packages/client/ui-primitives/src/ShortcutKeys.module.css',
+    source: 'packages/client/ui-primitives/src/client/ShortcutKeys.module.css',
     why: 'derived from the tooltip surface by ui-theme; the cap glyph inherits the tooltip label',
   },
   {
     token: '--dsw-alias-toast-bg',
     label: 'var(--dsw-alias-toast-label)',
     labelHex: '#ffffff',
-    source: 'packages/client/ui-primitives/src/Toast.module.css',
+    source: 'packages/client/ui-primitives/src/client/Toast.module.css',
     why: 'the toast surface is dark in both themes by design — see its own comment',
   },
   {
     token: '--dsw-alias-toast-label',
     label: 'var(--dsw-static-neutral-bluish-00)',
     labelHex: '#ffffff',
-    source: 'packages/client/ui-primitives/src/Toast.module.css',
+    source: 'packages/client/ui-primitives/src/client/Toast.module.css',
     why: 'fixed together with the surface, so that the pair never inverts',
   },
   // THE HOVERCARD FAMILY JOINS THE SAME INVARIANT IN HARNESS 0.2.2-rc.3, and for the same reason:

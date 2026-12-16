@@ -127,7 +127,11 @@ try {
   // browser calls. Nothing here recomputes the region rule; the page's `enabled`
   // flags are the assertion that it reads the CLI's own set.
   const origin = `http://127.0.0.1:${ctx.get('webServer').port}`
-  const handshake = await fetch(ctx.get('connection').authenticatedUrl(`${origin}/`), { redirect: 'manual' })
+  const __entryUrls = []
+  ctx.emit(ctx.get('webServer'), 'webserver/entry-url', `${origin}/`, __entryUrls)
+  const __authed = __entryUrls.find((entry) => typeof entry?.url === 'string')?.url
+  if (__authed === undefined) throw new Error('no plugin minted an entry URL')
+  const handshake = await fetch(__authed, { redirect: 'manual' })
   const raw = handshake.headers.get('set-cookie')
   const cookie = raw.slice(0, raw.indexOf(';'))
   const listed = await (await fetch(`${origin}/api/qialike/providers`, { headers: { cookie } })).json()

@@ -96,14 +96,20 @@ const REQUIRED_FIXTURE = {
     '\t\t}',
     '',
   ].join('\n'),
+  '-deepseek-ai-dsh-client-ui-file-actions/lib/client.js': [
+    'function fileMediaUrl(base,path){if(!base.startsWith("dsh-app://app/"))return void 0;return base}',
+    '',
+  ].join('\n'),
+  '-deepseek-ai-dsh-client-ui-primitives/lib/client.js': [
+    'const DESKTOP_MEDIA_ROUTES = ["dsh-app://app/api/file?"];',
+    '',
+  ].join('\n'),
 }
 
 /** A third farm file that is patched only when it happens to be present. */
 const OPTIONAL_FIXTURE = {
-  '-deepseek-ai-dsh-client-ui-primitives/lib/index.js': [
-    'function vocabularyImageUrl(url) {',
-    '\treturn url.startsWith("dsh-app://app/api/file?") ? url : void 0;',
-    '}',
+  '-deepseek-ai-dsh-experimental-liveshare/lib/index.js': [
+    "const SHELL_PAGE_ORIGIN = 'dsh-app://app';",
     '',
   ].join('\n'),
 }
@@ -183,9 +189,9 @@ describe('patchAppSchemeFarm', () => {
   it('patches an optional library copy when it is there', () => {
     writeFixture(root, { ...REQUIRED_FIXTURE, ...OPTIONAL_FIXTURE })
     const written = patchAppSchemeFarm({ root })
-    const text = readFileSync(join(root, '-deepseek-ai-dsh-client-ui-primitives/lib/index.js'), 'utf8')
+    const text = readFileSync(join(root, '-deepseek-ai-dsh-experimental-liveshare/lib/index.js'), 'utf8')
     expect(text).toContain(APP_ORIGIN)
-    expect(written).toContain('-deepseek-ai-dsh-client-ui-primitives/lib/index.js')
+    expect(written).toContain('-deepseek-ai-dsh-experimental-liveshare/lib/index.js')
   })
 
   it('succeeds without the optional library copies', () => {
@@ -268,16 +274,17 @@ describe('stageWebFrontendSchemed', () => {
       .toThrow(/no built Web frontend/)
   })
 
-  it('throws when no chunk carries either spelling', () => {
-    // The chunk directory exists and holds JavaScript, so a build that only checked
-    // for files would sail past this and ship a frontend that drops local images.
+  it('accepts a dist whose chunks carry no origin, because the plugin bundles do', () => {
+    // Harness 0.3.0 moved the renderer out of the Web index chunk and into plugin
+    // bundles loaded at runtime, so zero rewritten chunks is the normal shape. The
+    // required farm anchors are what fail if the origin disappears entirely.
     const source = join(root, 'source')
     writeFixture(source, {
       'index.html': '<!doctype html>\n',
       'assets/index-AAAA1111.js': 'export const unrelated = 1\n',
     })
-    expect(() => stageWebFrontendSchemed({ sourceDist: source, targetDir: join(root, 'staged') }))
-      .toThrow(/none of the \d+ JavaScript chunk/u)
+    const staged = stageWebFrontendSchemed({ sourceDist: source, targetDir: join(root, 'staged') })
+    expect(readFileSync(join(staged, 'assets/index-AAAA1111.js'), 'utf8')).toContain('unrelated')
   })
 })
 

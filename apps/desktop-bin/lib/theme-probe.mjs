@@ -115,11 +115,12 @@ const ctx = running.ctx
 /** The authenticated origin and cookie the shell itself redeems. */
 async function authenticated() {
   const origin = `http://127.0.0.1:${String(ctx.get('webServer').port)}`
-  // `connection.authenticatedUrl()` IS THE SUPPORTED PATH AGAIN IN 0.2.2-rc.5: the
-  // `webserver/entry-url` event and the package that published it were deleted, and
-  // `packages/bundle/web-app` announces with this method itself. Calling it here keeps
-  // the probe on its own call path rather than importing the code under test.
-  const handshake = await fetch(ctx.get('connection').authenticatedUrl(`${origin}/`), { redirect: 'manual' })
+  const __entryUrls = []
+  const __webServer = ctx.get('webServer')
+  ctx.emit(__webServer, 'webserver/entry-url', `${origin}/`, __entryUrls)
+  const __authed = __entryUrls.find((entry) => typeof entry?.url === 'string')?.url
+  if (__authed === undefined) throw new Error('no plugin minted an entry URL')
+  const handshake = await fetch(__authed, { redirect: 'manual' })
   const raw = handshake.headers.get('set-cookie') ?? ''
   return { origin, cookie: raw.slice(0, raw.indexOf(';')) }
 }

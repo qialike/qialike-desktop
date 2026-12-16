@@ -22,9 +22,10 @@ import {
   patchAppVersion,
 } from '../apps/desktop-bin/harness-patches/app-version.mjs'
 
-/** The row as the bundler emits it: a literal inside a call. */
+/** The row as the bundler emits it since harness 0.3.0: a local declaration read by the call. */
 const BUNDLE = `function CurrentVersionRow({ t }) {
-    return _jsx("div", { className: css.row, children: t("general.currentVersion", { version: "0.2.1-alpha.2" }) });
+    const version = "0.2.1-alpha.2";
+    return _jsx("div", { className: css.row, children: t("general.currentVersion", { version }) });
 }
 `
 
@@ -43,7 +44,7 @@ describe('the app-version patch', () => {
   /** What the served bundle now says the version is. */
   function shown() {
     const text = readFileSync(join(root, APP_VERSION_TARGETS[0]), 'utf8')
-    const match = /general\.currentVersion['"],\s*\{\s*version:\s*['"]([^'"]*)['"]/u.exec(text)
+    const match = /const\s+version\s*=\s*['"]([^'"]*)['"]/u.exec(text)
     return match?.[1]
   }
 
@@ -79,7 +80,7 @@ describe('the app-version patch', () => {
     // true rather than trusting it.
     patchAppVersion({ root, version: '0.3.12' })
     const text = readFileSync(join(root, APP_VERSION_TARGETS[0]), 'utf8')
-    expect(text).toMatch(/version:\s*"0\.3\.12"\s*\/\* qialike:app-version \*\/\s*\}/u)
+    expect(text).toMatch(/version\s*=\s*"0\.3\.12"\s*\/\* qialike:app-version \*\/\s*;/u)
     // Parsed for real, by the same engine that will parse it in the browser. `new Function` compiles the
     // body without running it, which is exactly the claim: the marker comment did not break the syntax.
     expect(() => new Function(text)).not.toThrow()

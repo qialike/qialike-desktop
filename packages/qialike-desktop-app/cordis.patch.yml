@@ -36,6 +36,14 @@
 - id: fs-observation-policy
   disabled: false
 
+# 0.3.0 made `tool-fs.applyPatch` default to the resolved `edit` value, so with no config the
+# presets would register `apply_patch` — which writes on context match alone and bypasses the
+# observation fence above. The product's build-time patch restores the old default for every
+# preset; this row keeps the base copy (disabled by web-app, but still present) explicit too.
+- id: tool-fs
+  config:
+    applyPatch: false
+
 # ── web search: the per-search API, not the Messages tool ───────────────────
 
 # 0.2.2-rc.5 REMOVED `searchProvider` FROM THE BASE `web` ROW, so with nothing pinned `dsh-web`

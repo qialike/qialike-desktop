@@ -121,7 +121,7 @@ describe('the harness’s fixed surfaces', () => {
     // The exclusion is only correct while these lines exist. Reading them makes the
     // reason checkable, and turns "upstream tokenised the label" into a failure with
     // an obvious next step: these four tokens become mappable.
-    const tooltip = readHarness('packages/client/ui-primitives/src/Tooltip.module.css')
+    const tooltip = readHarness('packages/client/ui-primitives/src/client/Tooltip.module.css')
     expect(tooltip).toContain('background: var(--dsw-alias-tooltip-bg)')
     // THE LABEL MOVED FROM A LITERAL TO A TOKEN IN 0.2.2-rc.3 WITHOUT CHANGING THE INVARIANT:
     // `--dsw-alias-tooltip-label` is itself declared `var(--dsw-static-neutral-bluish-00)`, so the pair
@@ -133,13 +133,13 @@ describe('the harness’s fixed surfaces', () => {
       'the tooltip label is neither the token nor the static colour it resolves to',
     ).toBe(true)
 
-    const toast = readHarness('packages/client/ui-primitives/src/Toast.module.css')
+    const toast = readHarness('packages/client/ui-primitives/src/client/Toast.module.css')
     expect(toast).toContain('background: var(--dsw-alias-toast-bg)')
     expect(toast).toContain('color: var(--dsw-alias-toast-label)')
     // The sentence that makes the pair fixed rather than themed.
     expect(toast).toContain('is dark in BOTH themes')
 
-    const keys = readHarness('packages/client/ui-primitives/src/ShortcutKeys.module.css')
+    const keys = readHarness('packages/client/ui-primitives/src/client/ShortcutKeys.module.css')
     expect(keys).toContain('background: var(--dsw-alias-tooltip-key-bg)')
 
     const theme = readHarness('packages/client/ui-theme/src/styles/design-platform.css')

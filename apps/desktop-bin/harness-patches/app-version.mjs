@@ -13,10 +13,11 @@
  * marker and stop, while this one has to check the VALUE, because a second build at a new version is the
  * normal case rather than a repeat.
  *
- * WHY THE ANCHOR IS THE CALL AND NOT THE NUMBER. Matching `"0.2.1-alpha.2"` would work exactly once. The
- * surrounding call — `t('general.currentVersion', { version: … })` — is the stable part, and it is also what
- * makes a missing match an error worth throwing: if upstream renames the key or stops passing a literal,
- * this patch must fail the build rather than leave the harness's number on screen.
+ * WHY THE ANCHOR IS THE DECLARATION AND NOT THE NUMBER. Matching `"0.2.1-alpha.2"` would work exactly once.
+ * Up to harness 0.2.2 the stable part was the surrounding call `t('general.currentVersion', { version: … })`;
+ * 0.3.0 moved the literal into the local `const version = …` declaration the call reads (see ANCHOR below),
+ * and that declaration is now the anchor. A missing match is still an error worth throwing: if upstream
+ * moves the value again, this patch must fail the build rather than leave the harness's number on screen.
  *
  * @module qialike-desktop/harness-patches/app-version
  */
@@ -51,7 +52,13 @@ export const APP_VERSION_TARGETS = [
 // `t(\`general.currentVersion\`,{version:\`0.2.2-rc.3\`})` — backticked and unspaced. A pattern that
 // accepted only `'` and `"` found 0 matches in a bundle that still had the literal, which reads like
 // upstream removed the row and is a quoting difference.
-const ANCHOR = /general\.currentVersion['"`],\s*\{\s*version:\s*(['"`])/u
+//
+// HARNESS 0.3.0 MOVED THE LITERAL OUT OF THE CALL. `CurrentVersionRow` now renders
+// `t(\`general.currentVersion\`,{version})` over a local `const version=\`0.3.0-rc.2\`;` read from
+// build metadata, so anchoring on the call finds zero version literals. The local declaration is
+// the only quoted `version =` assignment in the bundle (the other two are `ctx.slots.getVersion`
+// calls), so the anchor moves to it and the replacement keeps the same quote/marker handling.
+const ANCHOR = /\bconst\s+version\s*=\s*(['"`])/u
 
 /**
  * Point the version row at this product's version.
@@ -82,7 +89,7 @@ export function patchAppVersion({ root, version, log = () => {} }) {
     const matches = [...text.matchAll(new RegExp(ANCHOR, 'gu'))]
     if (matches.length !== 1) {
       throw new Error(
-        `qialike-desktop: expected exactly one \`general.currentVersion\` literal in ${target}, found `
+        `qialike-desktop: expected exactly one \`const version =\` literal in ${target}, found `
         + `${String(matches.length)}. The patch cannot tell which one to replace, and guessing would put this `
         + "product's version in the wrong place. Update ANCHOR in "
         + 'apps/desktop-bin/harness-patches/app-version.mjs.',
@@ -120,12 +127,12 @@ export function patchAppVersion({ root, version, log = () => {} }) {
     }
     // THE CHECK MUST MATCH THE SHAPE THE BUNDLE IS IN, NOT THE SHAPE THIS PATCH PREFERS. It used to
     // assert the pretty `version: "0.7.0"`; minified bundles carry `version:`0.7.0`` with no space, so
-    // a correct write failed its own verification.
-    const expectPretty = `version: ${quote}${version}${quote}`
-    const expectMinified = `version:${quote}${version}${quote}`
+    // a correct write failed its own verification. 0.3.0 changed the separator to `=` as well.
+    const expectPretty = `version = ${quote}${version}${quote}`
+    const expectMinified = `version=${quote}${version}${quote}`
     if (!replacement.includes(expectPretty) && !replacement.includes(expectMinified)) {
       throw new Error(
-        `qialike-desktop: patching ${target} did not produce \`version:${quote}${version}${quote}\`. Refusing `
+        `qialike-desktop: patching ${target} did not produce \`version=${quote}${version}${quote}\`. Refusing `
         + 'to write a bundle whose version row this patch cannot describe.',
       )
     }

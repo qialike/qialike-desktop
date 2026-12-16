@@ -79,7 +79,14 @@ function flattenReasoning(content) {
   return out.join('\n')
 }
 
-/** A tool result's output, which is itself a content array on most events. */
+/**
+ * A tool result's output.
+ *
+ * Session format v4 (harness 0.3.0) carries top-level text blocks on the tool-role
+ * message; legacy v3 logs carried one nested `tool-result` wrapper whose own
+ * `content` held them. Both shapes are accepted, so a log either side of the
+ * upgrade exports the same document.
+ */
 function flattenToolResult(content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -128,13 +135,20 @@ export function foldEvents(events) {
         break
       }
       case 'tool/result': {
-        const output = flattenToolResult(data.message?.content)
+        const message = data.message ?? {}
+        const output = flattenToolResult(message?.content)
         const entry = open.pop()
         if (entry === undefined) out.push({ role: 'tool', output })
         else entry.output = output
         if (data.error !== undefined) {
           const target = entry ?? out[out.length - 1]
           if (target !== undefined) target.error = String(data.error?.message ?? 'error')
+        } else if (message?.isError === true) {
+          // Harness 0.3.0 moved the failure bit from the nested result block to
+          // the first-class tool-role message. Without this a failed tool call
+          // would export as a successful one.
+          const target = entry ?? out[out.length - 1]
+          if (target !== undefined) target.error = 'error'
         }
         break
       }

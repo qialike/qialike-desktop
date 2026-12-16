@@ -72,6 +72,11 @@ export const UPSTREAM_ORIGIN = 'dsh-app://app'
 const REQUIRED_FARM_ANCHORS = [
   '-deepseek-ai-dsh-client-ui-chat/lib/client.js',
   '-deepseek-ai-dsh-client-ui-sidebar-documentpreview/lib/client.js',
+  // Harness 0.3.0 moved `fileMediaUrl` and the markdown renderer into browser
+  // plugin bundles of their own, and added a file-actions bundle that carries the
+  // same guard. All four execute in the browser and all four carry the origin.
+  '-deepseek-ai-dsh-client-ui-file-actions/lib/client.js',
+  '-deepseek-ai-dsh-client-ui-primitives/lib/client.js',
 ]
 
 /**
@@ -86,7 +91,12 @@ const REQUIRED_FARM_ANCHORS = [
 const OPTIONAL_FARM_ANCHORS = [
   '-deepseek-ai-dsh-util-workspace-path/lib/index.js',
   '-deepseek-ai-dsh-util-workspace-path/lib/types/index.js',
-  '-deepseek-ai-dsh-client-ui-primitives/lib/index.js',
+  '-deepseek-ai-dsh-client-ui-primitives/lib/types/client/markdown/render.js',
+  // Live share records the shell's origin when a request forwards none; under this
+  // scheme that origin has to be this application's, or the owner login compares
+  // against a scheme the page never had.
+  '-deepseek-ai-dsh-experimental-liveshare/lib/index.js',
+  '-deepseek-ai-dsh-experimental-liveshare/lib/types/host/owner-http-routes.js',
 ]
 
 /**
@@ -201,16 +211,15 @@ export function stageWebFrontendSchemed({ sourceDist, targetDir, log = () => {} 
     const path = join(assets, name)
     if (rewriteOrigin(path, { required: false, log }) !== 'absent') found += 1
   }
+  // Harness 0.3.0 stopped inlining the renderer into `assets/index-*.js`: the Web
+  // index is now only the boot shell and loads plugin bundles (ui-primitives,
+  // ui-file-actions, ui-chat, …) at runtime. Zero rewritten chunks is therefore the
+  // normal shape, not a failure — the required farm anchors above are what fail if
+  // the origin disappears from the code the browser actually executes.
   if (found === 0) {
-    throw new Error(
-      `qialike-desktop: none of the ${String(chunks.length)} JavaScript chunk(s) in ${sourceDist}/assets `
-      + `contains "${UPSTREAM_ORIGIN}" or "${APP_ORIGIN}". The built frontend no longer spells its `
-      + 'application origin the way this patch expects, so the markdown renderer would refuse every '
-      + 'local image.\n'
-      + '  · Check whether the origin moved into another chunk directory or was renamed, and update '
-      + 'stageWebFrontendSchemed in apps/desktop-bin/harness-patches/app-scheme.mjs.',
-    )
+    log(`app-scheme: Web dist at ${targetDir} carries no origin (0 of ${String(chunks.length)} chunk(s)); plugin bundles carry it`)
+  } else {
+    log(`app-scheme: staged Web dist at ${targetDir} (${String(found)} chunk(s) rewritten)`)
   }
-  log(`app-scheme: staged Web dist at ${targetDir} (${String(found)} chunk(s) rewritten)`)
   return targetDir
 }

@@ -194,7 +194,7 @@ describe('patchSessionListParityHost', () => {
   })
 
   it('throws when the package is absent', () => {
-    rmSync(join(root, '-deepseek-ai-dsh-api-session-controller'), { recursive: true, force: true })
+    rmSync(join(root, '-deepseek-ai-dsh-session-query'), { recursive: true, force: true })
     expect(() => patchSessionListParityHost({ root })).toThrow(/HOST_TARGET/u)
   })
 })

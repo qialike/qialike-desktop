@@ -42,12 +42,14 @@ const mod = await load()
 const UPSTREAM = {
   policy: join('packages', 'sandbox', 'sandbox-policy', 'lib', 'index.js'),
   sandboxLocal: join('packages', 'sandbox', 'sandbox-local', 'lib', 'index.js'),
+  bwrap: join('packages', 'util', 'bwrap', 'lib', 'index.js'),
 }
 
 /** The farm's flattened names, which is what `patchProtectedRoots({root})` resolves. */
 const FARM = {
   policy: '-deepseek-ai-dsh-sandbox-policy/lib/index.js',
   sandboxLocal: '-deepseek-ai-dsh-sandbox-local/lib/index.js',
+  bwrap: '-deepseek-ai-dsh-util-bwrap/lib/index.js',
 }
 
 let root
@@ -82,7 +84,7 @@ describe.skipIf(mod === undefined || !existsSync(join(harnessRoot(), UPSTREAM.po
   () => {
     it('patches the policy service: field, setter, snapshot and the model-facing sentence', () => {
       const changed = mod.patchProtectedRoots({ root })
-      expect(changed).toHaveLength(2)
+      expect(changed).toHaveLength(3)
       const policy = readFileSync(join(root, FARM.policy), 'utf8')
       expect(policy).toContain(mod.PROTECTED_POLICY_MARKER)
       // The runtime setter the security route and the row call.
@@ -97,9 +99,9 @@ describe.skipIf(mod === undefined || !existsSync(join(harnessRoot(), UPSTREAM.po
 
     it('masks the directory AFTER the workspace bind, which is the ordering that does not leak', () => {
       mod.patchProtectedRoots({ root })
-      const sandbox = readFileSync(join(root, FARM.sandboxLocal), 'utf8')
-      const bind = sandbox.indexOf('for (const root of workspaceWritableRoots(policy)) args.push("--bind", root, root);')
-      const mask = sandbox.indexOf('--tmpfs", root, "--remount-ro", root')
+      const bwrap = readFileSync(join(root, FARM.bwrap), 'utf8')
+      const bind = bwrap.indexOf('for (const root of workspaceWritableRoots(policy)) args.push("--bind", root, root);')
+      const mask = bwrap.indexOf('--tmpfs", root, "--remount-ro", root')
       expect(bind).toBeGreaterThan(-1)
       expect(mask).toBeGreaterThan(-1)
       // A bind of a parent path covers an earlier child mount, so a protected directory inside the
@@ -107,7 +109,10 @@ describe.skipIf(mod === undefined || !existsSync(join(harnessRoot(), UPSTREAM.po
       expect(mask).toBeGreaterThan(bind)
       // And only existing directories are masked: a missing mask path fails the whole bwrap
       // invocation, so a directory the user deleted must simply stop being masked.
-      expect(sandbox).toContain('return statSync(root).isDirectory();')
+      expect(bwrap).toContain('return statSync(root).isDirectory();')
+      // Harness 0.3.0 moved bwrap out of sandbox-local; the patch follows it there while
+      // Seatbelt and Landlock stay in sandbox-local.
+      expect(bwrap).toContain('import { statSync } from "node:fs"')
     })
 
     it('appends the Seatbelt deny AFTER the allow rules, which is SBPL last-match-wins', () => {
@@ -134,10 +139,12 @@ describe.skipIf(mod === undefined || !existsSync(join(harnessRoot(), UPSTREAM.po
       const first = {
         policy: readFileSync(join(root, FARM.policy), 'utf8'),
         sandbox: readFileSync(join(root, FARM.sandboxLocal), 'utf8'),
+        bwrap: readFileSync(join(root, FARM.bwrap), 'utf8'),
       }
       expect(mod.patchProtectedRoots({ root })).toEqual([])
       expect(readFileSync(join(root, FARM.policy), 'utf8')).toBe(first.policy)
       expect(readFileSync(join(root, FARM.sandboxLocal), 'utf8')).toBe(first.sandbox)
+      expect(readFileSync(join(root, FARM.bwrap), 'utf8')).toBe(first.bwrap)
     })
 
     it('refuses to write inside the harness checkout, and leaves it untouched', () => {
@@ -148,7 +155,11 @@ describe.skipIf(mod === undefined || !existsSync(join(harnessRoot(), UPSTREAM.po
       const before = digest(target)
       expect(() => mod.patchProtectedRoots({
         root,
-        dirs: { policy: target, sandboxLocal: join(root, FARM.sandboxLocal) },
+        dirs: {
+          policy: target,
+          sandboxLocal: join(root, FARM.sandboxLocal),
+          bwrap: join(root, FARM.bwrap),
+        },
       })).toThrow(/upstream deepseek-harness checkout/u)
       expect(digest(target)).toBe(before)
     })

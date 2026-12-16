@@ -81,6 +81,17 @@ describe('folding the event stream', () => {
     expect(messages[0].error).toBe('exit 1')
   })
 
+  it('reads the v4 first-class isError flag as a failed tool call', () => {
+    // Harness 0.3.0 moved isError from the nested tool-result block to the
+    // tool-role message; a failed call must not export as a success.
+    const messages = foldEvents([
+      { type: 'tool/call', data: { name: 'bash', arguments: '{"command":"false"}' } },
+      { type: 'tool/result', data: { message: { content: [{ type: 'text', text: 'exit 1' }], isError: true } } },
+    ])
+    expect(messages[0].output).toBe('exit 1')
+    expect(messages[0].error).toBe('error')
+  })
+
   it('survives a result with no call, which a truncated log produces', () => {
     const messages = foldEvents([{ type: 'tool/result', data: { message: { content: [{ type: 'text', text: 'orphan' }] } } }])
     expect(messages).toHaveLength(1)

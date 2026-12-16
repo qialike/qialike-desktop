@@ -126,6 +126,29 @@ describe.skipIf(mod === undefined)('the edit against this build\'s farm shapes',
     const once = mod.applyNoSelfKill(toolModule('tabs'), 'Pwsh')
     expect(mod.applyNoSelfKill(once, 'Pwsh')).toBe(once)
   })
+
+  it('inserts after a multi-line validator call, which harness 0.3.0 emits', () => {
+    // 0.3.0 passes an options object to the validator, so the call spans three lines. Inserting
+    // after the opening line puts the guard inside the object literal and the bundle stops parsing.
+    const multiline = [
+      'function validatePwshArgs(args, options) {}',
+      'const tool = {',
+      '\tasync execute(args, exec) {',
+      '\t\tvalidatePwshArgs(args, {',
+      '\t\t\tescalation: modes.length > 0,',
+      '\t\t\tbackground: enabled',
+      '\t\t});',
+      '\t\tconst dshEnv = ctx.shellEnv.collect(exec);',
+      '\t\treturn run(dshEnv);',
+      '\t}',
+      '};',
+      '',
+    ].join('\n')
+    const patched = mod.applyNoSelfKill(multiline, 'Pwsh')
+    expect(patched).toMatch(/\t\t\}\);\n\t\tqialikeRefuseHostSelfKill\(args\.command\);\n\t\tconst dshEnv/u)
+    // It has to be parseable, not merely string-shaped.
+    expect(() => new Function(patched.replace(/^export .*$/mu, ''))).not.toThrow()
+  })
 })
 
 describe.skipIf(mod === undefined)('this build\'s wiring', () => {

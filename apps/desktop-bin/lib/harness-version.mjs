@@ -222,8 +222,64 @@ export const HARNESS_VERSION_MIN = '0.1.0-rc.7'
  * `dsh-base`, so the bundle's explicit `false` still has work to do; both account rows are still
  * there, so both stay excluded; and the theme still defines 446 tokens of which 148 are aliases, so
  * the mapping's 0.926 coverage and its 10 fixed-dark surfaces are untouched.
+ *
+ * 0.2.2-rc.5 -> 0.3.0-rc.2 IS 5,108 COMMITS AND ANOTHER MINOR BUMP, WITH ONE API MOVE AND ONE
+ * SECURITY-RELEVANT DEFAULT FLIP. Measured on the 0.3.0-rc.2 checkout (the release tag plus 40
+ * commits; none of the packages the CLI patches differs between the two):
+ *   · `connection.authenticatedUrl()` IS GONE AGAIN (the fifth move of this interface). The
+ *     `dsh-host-authentication-token` package is back and contributes through the
+ *     `webserver/entry-url` event, so `entryUrlOf()` returns to the Host and the nine probes that
+ *     authenticated themselves through `connection` use the event again. Boot fails with `not a
+ *     function` otherwise — every probe reported "produced no report" until migrated;
+ *   · `tool-fs.applyPatch` NOW DEFAULTS TO THE RESOLVED `edit` VALUE (`config.applyPatch ??
+ *     config.edit`) instead of false. Since this product keeps `fs-observation-policy` on and the
+ *     desktop mounts `tool-fs` inside each web-app preset (where a `cordis.patch.yml` row cannot
+ *     reach a nested plugin), `apply_patch` would have returned as an unobserved write path. The
+ *     new build-time `apply-patch-default` patch restores the 0.2.2 default (an explicit
+ *     `applyPatch: true` still wins), and `cordis.patch.yml` pins the base row as the CLI does;
+ *   · the tool presentation rows were renamed `tool-executor-*` -> `tool-registry-*`. This profile
+ *     never sets `DSH_TOOLS_MODE`, so it named neither and needed no edit; the CLI's own bundle
+ *     patch follows the ids;
+ *   · `session-list-parity`'s Host anchor moved out of `dsh-api-session-controller` into
+ *     `dsh-session-query/lib/index.js` (`list-metadata.ts`), text unchanged. Its client `subagent`
+ *     anchor grew a `|| origin === "side"` clause (the web surface now hides side conversations
+ *     too; the CLI lists them), so a third accepted spelling removes both exclusions;
+ *   · `app-version` moved the version literal out of `t('general.currentVersion', { version })`
+ *     into a local `const version = `0.3.0-rc.2`;` — the anchor moved to that declaration and
+ *     the verification to `version =` rather than `version:`;
+ *   · `app-scheme`: the Web index chunk no longer inlines the markdown renderer or its origin;
+ *     `ui-primitives` and the new `ui-file-actions` are browser plugin bundles that each carry the
+ *     origin guard themselves. They join the required farm anchors (the compiled sibling copies and
+ *     `experimental-liveshare`'s host route, which also records the shell origin, are optional), and
+ *     staging a Web dist with zero rewritten chunks is now the normal shape;
+ *   · `protected-roots`: bwrap's profile builder moved out of `dsh-sandbox-local` into its own
+ *     package `@deepseek-ai/dsh-util-bwrap`. The CLI patch imported here follows it (third target);
+ *     `tests/protected-roots-patch.test.mjs` now copies all three upstream files and asserts the
+ *     mask ordering in util-bwrap while Seatbelt and Landlock stay in sandbox-local;
+ *   · `no-self-kill`: the shell argument validator now takes a multi-line options object; the CLI
+ *     patch inserts its guard after the closing `);` instead of inside the literal;
+ *   · `deepseek-chat-import` is a NEW web-app row (General -> Data management; file import works
+ *     without an account). Its optional `dsh.client.inject` names `ui-settings-account`, so the test
+ *     that keeps the account surface out of the desktop posture now asserts mounted entry ids and
+ *     combo URLs rather than the bare package name; the account rows stay disabled;
+ *   · theme: the harness defines 447 tokens of which 149 are aliases. `--dsw-alias-fill-l1/l2` were
+ *     retired (no mention left in any client asset) and are dropped from the mapping;
+ *     `appearance-selected-fill` / `-border` are new and mapped to `element` / `borderActive`; the
+ *     mapping now names 147 tokens, covers 137 of 149 aliases (0.919), keeps all 10 fixed-dark
+ *     surfaces untouched, and leaves `bg-presentation-stage` alone (fixed black on the slideshow);
+ *   · third-party notices: KaTeX's twenty font files moved out of the Web frontend dist into
+ *     `dsh-client-ui-primitives/lib/assets/vendor/katex/dist/fonts` with no licence beside them.
+ *     `fontsIn` counts both directories and the inlined notice's evidence names the new one.
+ *
+ * Verified on this machine: build applies all fourteen patches and assembles a 407.5 MB runtime;
+ * `pnpm typecheck` is clean; `pnpm test` is green (1308 passed / 4 skipped in the full run); the
+ * composed profile boots (13/13), the provider catalogue and region-scope suites still resolve the
+ * CLI's 48 templates through the mounted model layer, and every row this bundle patches still exists
+ * in the same bundle (`fs-observation-policy`, `web`, `system-prompt`, `tool-fs`, `llm-pi-ai`,
+ * `llm-deepseek`, `llm-deepseek-account`, `ui-settings-models`, `ui-brand-official`,
+ * `ui-settings-account`, `ui-account-notifications`).
  */
-export const HARNESS_VERSION_MAX = '0.2.2-rc.5'
+export const HARNESS_VERSION_MAX = '0.3.0-rc.2'
 
 /** The qialike CLI's floor, recorded so drift between the two products is visible in review. */
 export const CLI_HARNESS_VERSION_MIN = '0.1.0-rc.7'
@@ -264,8 +320,13 @@ export const CLI_HARNESS_VERSION_MIN = '0.1.0-rc.7'
  *   · Both products still share one `$DSH_HOME`, and that remains safe: the session format did not
  *     fork (see {@link HARNESS_VERSION_MAX} — the accepted baseline is still v4 and this range's
  *     surviving persistence changes are all `same-version`).
+ *
+ * MOVED TO 0.3.0-rc.2 WITH CLI 0.17.0. The CLI's own version gate names the same ceiling, so the two
+ * products still accept the same checkout and share one `$DSH_HOME`; both floors remain
+ * `0.1.0-rc.7`. Session format stays v4 — 0.3.0 moved `isError` onto the first-class tool-role message
+ * within v4 — so the shared store remains readable in both directions.
  */
-export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
+export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.2'
 
 /**
  * The qialike CLI release this build is validated against.
@@ -670,6 +731,23 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  * `theme-plugin` and `selftest`) is unchanged byte for byte, and the package's `exports` map is
  * identical between the two tags.
  *
+ * 0.16.5 -> 0.17.0 IS THE CLI'S OWN ADAPTATION TO THAT HARNESS BUMP, AND THE PROVIDER LAYER DOES NOT
+ * MOVE. `git diff v0.16.5..v0.17.0` touches `export.tsx`, `index.tsx`, `log-frames.ts`,
+ * `log-row-codec.ts`, `session-files.ts`, `cordis.patch.yml`, the two shared harness patches
+ * (`no-self-kill.mjs`, `protected-roots.mjs`) and the version; `llm.ts`, `models.ts`, `opencode.ts`,
+ * `china-gateways.ts`, `foreign-gateways.ts`, `fs-tools.ts`, `read-policy.ts`, `bash-policy.ts` and
+ * `security-paths.ts` are untouched. Measured on the built package: `llm.js` is still 159,638 bytes,
+ * `PROVIDER_TEMPLATES` stays 48 with the same route set, `DEEPSEEK_OFFICIAL_ROUTE` and both
+ * `QIALIKE_BEE_ROUTES` are unchanged, the `exports` map is identical apart from the version, and
+ * every member `types/qialike-app.d.ts` declares still resolves.
+ *
+ * THE TWO CLI CHANGES THAT REACH THIS REPOSITORY are the ones recorded under
+ * {@link HARNESS_VERSION_MAX}: the protected-roots patch now also edits
+ * `@deepseek-ai/dsh-util-bwrap` (harness 0.3.0 moved bwrap there), and the self-kill patch finds its
+ * multi-line validator's closing line. The CLI's own `export.tsx` also learned the v4
+ * `message.isError` flag; this application's session export has its own fold and reads that flag too.
+ * Its `index.tsx`/log modules are TUI-only and never mounted here.
+ *
  * WORTH KNOWING FOR THE NEXT READER: the rule these fixes encode — a patch installs itself, a minor or
  * major asks the user — is the CLI's, and lives in `upgrade-policy.ts`, which this build does not
  * mount. It does NOT govern this application's updater. The desktop shell has no version-class gate at
@@ -677,7 +755,7 @@ export const CLI_HARNESS_VERSION_MAX = '0.2.2-rc.5'
  * nothing else, so a 0.10.0 there takes the same path a 0.9.4 does and installs on quit. Reading the
  * CLI's changelog is how one would wrongly assume otherwise.
  */
-export const CLI_VERSION = '0.16.5'
+export const CLI_VERSION = '0.17.0'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {

@@ -101,16 +101,21 @@ try {
      /**
       * The authenticated origin and cookie the shell itself redeems.
       *
-      * `connection.authenticatedUrl()` IS THE SUPPORTED PATH AGAIN IN 0.2.2-rc.5. The
-      * `webserver/entry-url` event and the package that published it are gone, and
-      * `packages/bundle/web-app` announces its own address with this method — so calling it
-      * here is following the harness rather than falling back from it.
+      * THE URL COMES FROM THE `webserver/entry-url` EVENT, NOT FROM `connection.authenticatedUrl()`.
+      * Harness 0.3.0 removed that method again: token minting moved behind the event, where
+      * `dsh-authentication-token` pushes a ready-made URL into a table the emitter supplies. Calling
+      * the old method failed with `not a function` before any assertion here ran, so every test in
+      * this file reported "the probe produced no report" rather than what it measures.
       *
-      * The probe keeps its own call path on purpose: it observes the row independently, so it
-      * must not import the code under test.
+      * The probe keeps its own call path on purpose: it observes the row independently, so it must
+      * not import the code under test.
       */
      const origin = `http://127.0.0.1:${String(ctx.get('webServer').port)}`
-     const handshake = await fetch(ctx.get('connection').authenticatedUrl(`${origin}/`), { redirect: 'manual' })
+     const __entryUrls = []
+     ctx.emit(ctx.get('webServer'), 'webserver/entry-url', `${origin}/`, __entryUrls)
+     const __authed = __entryUrls.find((entry) => typeof entry?.url === 'string')?.url
+     if (__authed === undefined) throw new Error('update-row-probe: no plugin minted an entry URL')
+     const handshake = await fetch(__authed, { redirect: 'manual' })
   const raw = handshake.headers.get('set-cookie') ?? ''
   const cookie = raw.slice(0, raw.indexOf(';'))
 

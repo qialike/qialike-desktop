@@ -50,20 +50,16 @@ export interface PeerScope {
 /**
 
 /**
- * `@deepseek-ai/dsh-client-connection`: the authenticated transport.
+ * One entry in the `webserver/entry-url` handshake.
  *
- * `authenticatedUrl` mints a URL carrying this process's access token. The shell exchanges it for a
- * cookie exactly once, at startup, and never forwards the token to a renderer.
- *
- * THIS METHOD HAS MOVED FOUR TIMES AND THE COMMENT IS THE MAP. It was a method here up to 0.2.1-rc.2;
- * 0.2.1-rc.3 moved token minting behind a `webserver/entry-url` event that `dsh-authentication-token`
- * subscribed to; 0.2.2-rc.3 still used that event, with the package renamed; 0.2.2-rc.5 deletes the
- * package outright and calls this method again — `packages/bundle/web-app` announces with
- * `connection.authenticatedUrl(webUrl)`, exactly as it did before rc.3. Each move fails at BOOT and
- * not at compile time, so the accessor and the declaration travel together.
+ * @property label - the name the plugin gives this entry, for logging.
+ * @property url - the address, already carrying whatever credential the plugin mints.
+ * @property open - whether the CLI would open a browser for it.
  */
-export interface ConnectionService {
-  authenticatedUrl(url: string): string
+export interface WebEntryUrl {
+  readonly label: string
+  readonly url: string
+  readonly open?: boolean
 }
 
 /** Read a service, or fail with a message naming it and the likely causes. */
@@ -95,15 +91,28 @@ export function webServerOf(ctx: Context): WebServerService {
 }
 
 /**
- * The authenticated client transport.
+ * Mint this process's entry URL by asking the plugins that own one.
+ *
+ * WHY NOT `connection.authenticatedUrl()`, WHICH THIS USED TO CALL. Harness 0.2.2-rc.5 put that method
+ * back on `connection`; 0.3.0 removed it again and restored `dsh-host/authentication-token`, which
+ * subscribes to `webserver/entry-url` and pushes `{ label: 'dsh web', url: auth.authenticatedUrl(baseUrl) }`
+ * into a table the emitter supplies. The token minting still happens exactly where it did; only the way to
+ * ask for it moved, from a direct call on a service we do not own to the event the harness publishes
+ * for this purpose. Calling the old method now throws
+ * `TypeError: ctx.get(...).authenticatedUrl is not a function` during boot.
+ *
+ * SYNCHRONOUS AND ONE-SHOT. The emit is a plain synchronous traversal, so the table is complete when
+ * `emit` returns; nothing here awaits. A profile with no authentication plugin simply contributes no
+ * entry, which is why an empty table is reported rather than assumed away.
  *
  * @param ctx - the host context.
- * @returns the `connection` service, whose `authenticatedUrl` mints a URL carrying this process's
- *   access token.
- * @throws Error when the profile provides no `connection` service, or one without that method.
+ * @param baseUrl - the origin to mint for, without a trailing slash.
+ * @returns the first entry that carries a credential, or undefined when no plugin supplied one.
+ * @throws Error when the `webServer` service is absent, since the emit is delivered through it.
  */
-export function connectionOf(ctx: Context): ConnectionService {
-  return service(ctx, 'connection', (value): value is ConnectionService => (
-    typeof (value as ConnectionService).authenticatedUrl === 'function'
-  ))
+export function entryUrlOf(ctx: Context, baseUrl: string): string | undefined {
+  const webServer = webServerOf(ctx)
+  const entries: WebEntryUrl[] = []
+  ctx.emit(webServer, 'webserver/entry-url', baseUrl, entries)
+  return entries.find((entry) => typeof entry?.url === 'string' && entry.url.length > 0)?.url
 }

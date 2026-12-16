@@ -195,6 +195,10 @@ describe('writing it into a tree', () => {
 describe('the real tree this repository builds', () => {
   const runtimeDir = join(ROOT, 'dist', 'runtime', 'dsh')
   const fontsDir = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'assets', 'fonts')
+  const katexFontsDir = join(
+    runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-client-ui-primitives', 'lib',
+    'assets', 'vendor', 'katex', 'dist', 'fonts',
+  )
   const assembled = existsSync(fontsDir)
 
   it.skipIf(!assembled)('ships the fonts the inlined table accounts for, and counts them', () => {
@@ -203,16 +207,18 @@ describe('the real tree this repository builds', () => {
     // test is where someone finds out that the table needs a new entry.
     const fonts = readdirSync(fontsDir)
     const woff = fonts.filter((name) => /\.woff2$/u.test(name))
-    expect(woff.length).toBeGreaterThanOrEqual(20)
-    // The families the artifact carries, spelled out: three with their own licence text, one
-    // (KaTeX) without.
-    expect(woff.some((name) => name.startsWith('KaTeX_'))).toBe(true)
+    expect(woff.length).toBeGreaterThanOrEqual(6)
+    // The families the web frontend carries carry their own licence text.
     expect(fonts.some((name) => name === 'LICENSE-Inter.txt')).toBe(true)
     expect(fonts.some((name) => name === 'LICENSE-JetBrainsMono.txt')).toBe(true)
     expect(fonts.some((name) => name === 'Montserrat-OFL.txt')).toBe(true)
-    // AND NOTHING FOR KATEX — which is why §3 exists. If a licence file ever appears here, this
-    // assertion fails and the notice can stop carrying a duplicate.
-    expect(fonts.some((name) => /katex.*licen|licen.*katex/iu.test(name))).toBe(false)
+    expect(woff.some((name) => name.startsWith('KaTeX_'))).toBe(false)
+    // KaTeX's twenty faces moved into ui-primitives' vendor assets in harness 0.3.0, with no
+    // licence file beside them — which is why §3 still carries its text.
+    const katexFonts = readdirSync(katexFontsDir).filter((name) => /\.woff2$/u.test(name))
+    expect(katexFonts.length).toBeGreaterThanOrEqual(20)
+    expect(katexFonts.some((name) => name.startsWith('KaTeX_'))).toBe(true)
+    expect(readdirSync(katexFontsDir).some((name) => /licen/iu.test(name))).toBe(false)
   })
 
   it.skipIf(!assembled)('names that font count in the composed document', () => {

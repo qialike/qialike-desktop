@@ -68,6 +68,11 @@
  * `upgrade-command.ts`), so no catalogue count, no member shape and no `exports` entry
  * moved. Recorded rather than omitted because a re-check that silently found nothing and
  * one that never happened leave the same trace in a diff.
+ *
+ * RE-CHECKED AGAIN AGAINST 0.17.0, THE CLI'S ADAPTATION TO HARNESS 0.3.0-rc.2. The source diff
+ * touches only the TUI entry/export/log modules plus the two shared harness patches; `exports` is
+ * unchanged apart from the version, `PROVIDER_TEMPLATES` stays 48 with the same routes, `llm.js`
+ * stays 159,638 bytes, and every member declared below still resolves with the same kind.
  */
 
 declare module '@qialike/qialike-app/llm' {

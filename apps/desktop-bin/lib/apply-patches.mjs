@@ -1,8 +1,8 @@
 /**
- * Apply the nine build-time patches to a farm.
+ * Apply the fourteen build-time patches to a farm.
  *
  * Four of them come from the qialike CLI's `harness-patches/` directory and are
- * imported by path; the other five live in this repository. All nine edit
+ * imported by path; the other ten live in this repository. All fourteen edit
  * **copies in the farm**, never the harness checkout (DESIGN §3 D12).
  *
  * The count here said "five" until 2026-10-12, and by then it had been wrong for
@@ -52,6 +52,7 @@ import { readProductName } from './web-shadow.mjs'
 import { patchWritableRootsWindows } from '../harness-patches/writable-roots-windows.mjs'
 import { patchModelCatalogEagerLoad } from '../harness-patches/model-catalog-eager-load.mjs'
 import { patchLocaleTwoLanguages } from '../harness-patches/locale-two-languages.mjs'
+import { patchApplyPatchDefault } from '../harness-patches/apply-patch-default.mjs'
 import { SHELL_PATHS_FILE, qialikeRoot } from './paths.mjs'
 
 /** The CLI modules this build imports, with the exports each must provide. */
@@ -179,6 +180,12 @@ export async function applyHarnessPatches({ farmDir, version, log = () => {} }) 
   // so a failure in a security-relevant edit reports before one in a cosmetic one.
   const noSelfKill = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[3])
   applied['no-self-kill'] = noSelfKill.patchNoSelfKill({ root: farmDir, log })
+
+  // Keep apply_patch off by default: harness 0.3.0 changed tool-fs to default it to the
+  // resolved `edit` value, while this product keeps fs-observation-policy on (the tool
+  // bypasses that read-before-write fence). It edits the tool package, so it has no
+  // ordering relationship with the sandbox or text patches.
+  applied['apply-patch-default'] = patchApplyPatchDefault({ root: farmDir, log })
 
   // The scheme rewrite runs last because it has no ordering relationship with the
   // others: it edits client-bundle text, while they edit sandbox and policy text.

@@ -44,8 +44,14 @@ export const SESSION_LIST_PARITY_MARKER = 'qialike:session-list-parity'
 /** The sidebar's client bundle: grouping, membership and visibility. */
 export const CLIENT_TARGET = '-deepseek-ai-dsh-client-ui-workspace/lib/client.js'
 
-/** The Host bundle that folds the `blank` bit into the Session list projection. */
-export const HOST_TARGET = '-deepseek-ai-dsh-api-session-controller/lib/index.js'
+/**
+ * The Host bundle that folds the `blank` bit into the Session list projection.
+ *
+ * Harness 0.3.0 moved this fold out of `dsh-api-session-controller` into the
+ * `dsh-session-query` projection definition (`list-metadata.ts`). The anchor text
+ * survived the move unchanged; only the carrier did.
+ */
+export const HOST_TARGET = '-deepseek-ai-dsh-session-query/lib/index.js'
 
 /** The event types the CLI's `foldSessionBlank` treats as conversation, and so as not-blank. */
 export const CONVERSATION_EVENT_TYPES = ['user/message', 'assistant/message', 'tool/result']
@@ -71,6 +77,10 @@ export const ANCHORS = {
   subagent: [
     '\t\t\tif (session.origin === "subagent") return false;\n',
     'if(session.origin===`subagent`)return false;',
+    // Harness 0.3.0 hides SIDE conversations in the same test (the web sidebar
+    // does not list them). The CLI's `/sessions` list has no such filter, so
+    // parity removes the whole statement — both origins included.
+    'if(session.origin===`subagent`||session.origin===`side`)return false;',
   ],
   /** The membership loop: the only place a group's members are collected for rendering. */
   renderLoop: [
@@ -259,7 +269,7 @@ export function patchSessionListParityHost({ root, log = () => {} }) {
   if (!existsSync(path)) {
     throw new Error(
       `qialike-desktop: the session-list-parity target ${HOST_TARGET} is missing from the farm at ${root}. `
-      + 'Either the harness renamed @deepseek-ai/dsh-api-session-controller, or the farm is incomplete. '
+      + 'Either the harness renamed @deepseek-ai/dsh-session-query, or the farm is incomplete. '
       + 'Update HOST_TARGET in apps/desktop-bin/harness-patches/session-list-parity.mjs.',
     )
   }

@@ -128,7 +128,10 @@ describe.skipIf(!assembled)('the shadowed dist', () => {
     // copy would break on the next one.
     const html = readFileSync(join(DIST, 'index.html'), 'utf8')
     expect(html).toMatch(/src="\.\/assets\/index-[-\w]+\.js"/u)
-    expect(html).toMatch(/href="\.\/assets\/vendor-[-\w]+\.js"/u)
+    // Harness 0.3.0 stopped emitting a `vendor-*.js` modulepreload link: the built index is a
+    // single entry script plus its stylesheet, and plugin bundles load at runtime. Pin the
+    // stylesheet reference instead, which is the other `./assets/` element upstream writes.
+    expect(html).toMatch(/href="\.\/assets\/index-[-\w]+\.css"/u)
   })
 })
 
