@@ -10,6 +10,21 @@ clause saying what it means for the user. Do not wrap it, do not add a second se
 commit hash — engineering detail, evidence and open questions belong in the maintainers' own
 development record, which is not published with this repository.
 
+## [0.10.0] - 2026-12-16
+
+### Changed
+
+- **Harness `0.3.0-rc.2`, CLI `0.17.0`** — the session format is now v4; the provider catalogue, limits and gateway tables are unchanged.
+
+### Added
+
+- **Settings → General → Data management can import DeepSeek chats** — the desktop offers file import from the website's export ZIP, with no account sign-in.
+
+### Fixed
+
+- **Session export keeps the error flag of a failed tool call** — the new session format puts `isError` on the message itself, so an export no longer reads it as success.
+- **The selected colour scheme in the theme picker follows the theme** — its fill and border use theme tokens instead of fixed neutral greys.
+
 ## [0.9.4] - 2026-12-05
 
 ### Changed
