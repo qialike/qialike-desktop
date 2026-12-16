@@ -115,6 +115,21 @@ try {
       otel: byId.get('otel') ?? null,
       uiSettingsSessionLog: byId.get('ui-settings-session-log') ?? null,
     },
+    // The Session telemetry row's effective mode after the launcher's DSH_TELEMETRY_MODE
+    // selection (harness 0.3.0-rc.3 moved it out of the base row's config expression into
+    // `readProfilePatches`). The row id is the entry's options id; the mode is what
+    // `@deepseek-ai/dsh-session-telemetry-otel` actually receives.
+    telemetry: (() => {
+      const entry = [...ctx.loader.entries()].find((candidate) => candidate.options?.id === 'session-telemetry-otel')
+      if (entry === undefined) return null
+      let disabled = null
+      try {
+        disabled = entry.disabled === true
+      } catch {
+        disabled = 'expression threw'
+      }
+      return { disabled, mode: entry.options.config?.mode ?? null }
+    })(),
     services,
     namespaces,
     // Our own rows, so a slot that stopped matching shows up as a missing row rather than as a

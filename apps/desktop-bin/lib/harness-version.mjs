@@ -271,7 +271,35 @@ export const HARNESS_VERSION_MIN = '0.1.0-rc.7'
  *     `dsh-client-ui-primitives/lib/assets/vendor/katex/dist/fonts` with no licence beside them.
  *     `fontsIn` counts both directories and the inlined notice's evidence names the new one.
  *
- * Verified on this machine: build applies all fifteen patches and assembles a 407.5 MB runtime;
+ * 0.3.0-rc.2 -> 0.3.0-rc.3 IS 98 COMMITS IN THE RELEASE TAG (5,166 FROM rc.5) PLUS 189 ON MASTER;
+ * ONE DEFAULT THIS APPLICATION RELIES ON FOR PRIVACY MOVED, AND NO PATCH ANCHOR DID. Measured on the
+ * rc.3 checkout (`dsh-v0.3.0-rc.3` = `181d6850ad`, master `d87fa15ef2`, tag + 189):
+ *   · the packages the shared CLI patches edit (`sandbox*`, `util/bwrap`, `tool-bash`, `tool-pwsh`,
+ *     `subagent`, `session-format-v3-to-v4`) have NO source diff between the tag and this checkout,
+ *     so those anchors are the same on both; the browser bundles this build also patches
+ *     (`ui-workspace`, `ui-conversation`, `ui-chat`, `ui-settings-general`, `ui-model-selection`)
+ *     DO differ on master (sidebar workspace-header action, hero headline slot, chat stats pills,
+ *     model-select styles), and the checkout's built `lib/` at 22:34 is from master — every desktop
+ *     anchor still matched that build, and `pnpm test` is green on it;
+ *   · TELEMETRY MODE SELECTION MOVED TO THE LAUNCHER. The base `session-telemetry-otel` row now
+ *     states `mode: FEEDBACK_ONLY` statically instead of reading `process.env.DSH_TELEMETRY_MODE` in
+ *     a `!!js` expression, and `DSH_TELEMETRY_MODE` / `DSH_TELEMETRY_DISABLED` are applied by
+ *     `readProfilePatches` in `dsh-app-boot` after every overlay. This Host boots through upstream's
+ *     `runProfile` (`@deepseek-ai/dsh/profile-boot`) and `hostEnvironment` preserves the launch
+ *     environment, so both switches keep working with no desktop-side code — pinned by four new
+ *     cases in `tests/profile-additions.test.mjs` (default FEEDBACK_ONLY, mode DISABLED, hard disable
+ *     via DSH_TELEMETRY_DISABLED, invalid mode fails closed). The CLI had to mirror the selection in
+ *     `apps/tui-bin/src/telemetry.ts` because it composes its own patch stack; this application does
+ *     not, so it deliberately has no copy of that logic;
+ *   · session fork persistence now reads the parent's stored prefix and takes a continuation, and the
+ *     Chat preset / CUA / session-stats plugins change around it. This application mounts none of
+ *     those presets or the product-analytics rows (which stay disabled by the profile-name guard),
+ *     and its own session readers already read the stored v4 format unchanged;
+ *   · the runtime tree gains one package (401 -> 402 workspace members, 33,230 -> 33,304 files,
+ *     407.5 -> 408.1 MB; notices index 755 -> 756 packages); all fifteen patches still apply
+ *     unchanged and every farm anchor matches.
+ *
+ * Verified on this machine: build applies all fifteen patches and assembles a 408.1 MB runtime;
  * `pnpm typecheck` is clean; `pnpm test` is green (the full run's counts are recorded in the
  * maintainers' update log); the composed profile boots (13/13), the provider catalogue and
  * region-scope suites still resolve the CLI's 48 templates through the mounted model layer, and
@@ -279,7 +307,7 @@ export const HARNESS_VERSION_MIN = '0.1.0-rc.7'
  * `system-prompt`, `tool-fs`, `llm-pi-ai`, `llm-deepseek`, `llm-deepseek-account`,
  * `ui-settings-models`, `ui-brand-official`, `ui-settings-account`, `ui-account-notifications`).
  */
-export const HARNESS_VERSION_MAX = '0.3.0-rc.2'
+export const HARNESS_VERSION_MAX = '0.3.0-rc.3'
 
 /** The qialike CLI's floor, recorded so drift between the two products is visible in review. */
 export const CLI_HARNESS_VERSION_MIN = '0.1.0-rc.7'
@@ -325,8 +353,12 @@ export const CLI_HARNESS_VERSION_MIN = '0.1.0-rc.7'
  * products still accept the same checkout and share one `$DSH_HOME`; both floors remain
  * `0.1.0-rc.7`. Session format stays v4 — 0.3.0 moved `isError` onto the first-class tool-role message
  * within v4 — so the shared store remains readable in both directions.
+ *
+ * MOVED TO 0.3.0-rc.3 WHEN THE CLI'S v0.17.0 TAG MOVED TO `03b94d5` (still version 0.17.0, adapted to
+ * the rc.3 checkout). Both ceilings still agree (`0.3.0-rc.3`), both floors stay `0.1.0-rc.7`, and
+ * the session format stays v4, so the shared `$DSH_HOME` remains safe.
  */
-export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.2'
+export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.3'
 
 /**
  * The qialike CLI release this build is validated against.
@@ -732,7 +764,7 @@ export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.2'
  * identical between the two tags.
  *
  * 0.16.5 -> 0.17.0 IS THE CLI'S OWN ADAPTATION TO THAT HARNESS BUMP, AND ITS CATALOGUE DOES NOT MOVE.
- * `git diff v0.16.5..299af30` touches `export.tsx`, `index.tsx`, `log-frames.ts`, `log-row-codec.ts`,
+ * `git diff v0.16.5..03b94d5` touches `export.tsx`, `index.tsx`, `log-frames.ts`, `log-row-codec.ts`,
  * `session-files.ts`, `region.ts`, `config.ts`, `cordis.patch.yml`, the three shared harness patches
  * (`no-self-kill.mjs`, `protected-roots.mjs`, `root-agent-name.mjs`) and the version; `llm.ts`,
  * `models.ts`, `opencode.ts`, `china-gateways.ts`, `foreign-gateways.ts`, `fs-tools.ts`,
@@ -744,7 +776,7 @@ export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.2'
  * revision): the bytes differ because `region.ts` is bundled into both, not because a route or
  * template moved.
  *
- * THE 0.17.0 REVISION THAT MOVED ITS TAG BEFORE RELEASE (`779e3fe` -> `299af30`, still version 0.17.0)
+ * THE 0.17.0 REVISION THAT MOVED ITS TAG BEFORE RELEASE (`779e3fe` -> `299af30` -> `03b94d5`, still version 0.17.0)
  * ADDED TWO CHANGES THIS REPOSITORY HAD TO SYNC:
  *   · **Region default reversed** (user call, 2026-12-16: 简体中文系统默认显示所有模型供应商).
  *     Every machine now shows the full catalogue whatever its system language; scoping is an explicit
@@ -763,6 +795,18 @@ export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.2'
  *     the anchors, the rewrite and the wiring.
  *   The CLI recorded both in its maintainers' update log only, deliberately not in its `CHANGELOG`;
  *   the desktop `CHANGELOG` likewise stays unchanged (recorded here and in the update log instead).
+ *
+ * THE FINAL 0.17.0 REVISION (`03b94d5`, harness 0.3.0-rc.3 — the history was squashed onto 0.16.5
+ * and the same version string kept) ADDS ONLY THE HARNESS-BUMP MECHANICS TO WHAT IS RECORDED ABOVE.
+ * `git diff v0.16.5..03b94d5` is the same source set plus `apps/tui-bin/src/telemetry.ts` and its
+ * `bin.ts` wiring (the CLI's own launcher mirroring the harness launcher's `DSH_TELEMETRY_MODE`
+ * selection, because the CLI composes its own patch stack). That module lives in `apps/tui-bin` and
+ * never ships in `packages/qialike-app/lib`, which this build stages: the staged package's mounted
+ * files are byte-for-byte what 0.17.0 already was (`llm.js` 157,843, `models.js` 101,028,
+ * `index.js` 381,970; `PROVIDER_TEMPLATES` 48 with the same routes; `exports` unchanged apart from
+ * the version). The CLI's gate and CI pin now read `0.3.0-rc.3`; `packages/qialike-app/lib` was
+ * rebuilt at 22:41 and the `harness-version.ts` constant (`0.3.0-rc.3`) is embedded only in the TUI
+ * launcher's generated config, not in the mounted package.
  *
  * THE TWO CLI CHANGES FROM THE FIRST 0.17.0 REVISION ARE recorded under {@link HARNESS_VERSION_MAX}:
  * the protected-roots patch now also edits `@deepseek-ai/dsh-util-bwrap` (harness 0.3.0 moved bwrap

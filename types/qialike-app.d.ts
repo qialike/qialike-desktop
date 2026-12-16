@@ -69,14 +69,16 @@
  * moved. Recorded rather than omitted because a re-check that silently found nothing and
  * one that never happened leave the same trace in a diff.
  *
- * RE-CHECKED AGAIN AGAINST 0.17.0, THE CLI'S ADAPTATION TO HARNESS 0.3.0-rc.2, INCLUDING ITS
- * PRE-RELEASE REVISION (`299af30`, tag v0.17.0 moved before publish). The source diff touches the
- * TUI entry/export/log modules, `region.ts` / `config.ts`, the three shared harness patches
- * (`no-self-kill.mjs`, `protected-roots.mjs`, `root-agent-name.mjs`) and the version; `exports`
- * is unchanged apart from the version, `PROVIDER_TEMPLATES` stays 48 with the same routes, and
- * every member declared below still resolves with the same kind. `llm.js` is 157,843 bytes
- * (159,638 at the first 0.17.0 revision — the difference is `region.ts`, whose default scope
- * changed to global with an explicit `region: cn` opt-in; the catalogue itself did not move).
+ * RE-CHECKED AGAIN AGAINST 0.17.0, THE CLI'S ADAPTATION TO HARNESS 0.3.0-rc.3 (tag `v0.17.0` ->
+ * `03b94d5`, history squashed onto 0.16.5; includes the two pre-release revisions `3baf239` /
+ * `299af30`). The source diff touches the TUI entry/export/log modules, `region.ts` / `config.ts`,
+ * the TUI launcher's `bin.ts` / `telemetry.ts`, the three shared harness patches (`no-self-kill.mjs`,
+ * `protected-roots.mjs`, `root-agent-name.mjs`) and the version; `exports` is unchanged apart from
+ * the version, `PROVIDER_TEMPLATES` stays 48 with the same routes, and every member declared below
+ * still resolves with the same kind. `llm.js` is 157,843 bytes (159,638 at the first 0.17.0
+ * revision — the difference is `region.ts`, whose default scope changed to global with an explicit
+ * `region: cn` opt-in; the catalogue itself did not move). The TUI launcher's telemetry module is
+ * not part of the staged `packages/qialike-app/lib`.
  */
 
 declare module '@qialike/qialike-app/llm' {

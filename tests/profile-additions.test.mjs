@@ -38,15 +38,31 @@ const assembled = existsSync(join(RUNTIME_DIR, 'desktop-runtime.json'))
 /** `fiber.state` for an active row, as `app-boot` numbers it. */
 const FIBER_ACTIVE = 2
 
-/** Boot once and reuse: the profile takes seconds to settle. */
-const probe = (() => {
-  let pending
-  return () => pending ??= new Promise((resolve, reject) => {
+/**
+ * Boot one probe process and return its report, optionally with extra environment.
+ *
+ * Each boot mounts a whole profile, so reports are cached by the telemetry environment: the
+ * default case is shared by most assertions, and the telemetry-switch cases each need their own
+ * process because `readProfilePatches` reads `process.env` at launch.
+ *
+ * @param extraEnv - additional environment variables for the boot (e.g. `DSH_TELEMETRY_MODE`).
+ * @returns the probe's report.
+ */
+const probeCache = new Map()
+function bootProbe(extraEnv = {}) {
+  const key = JSON.stringify(Object.entries(extraEnv).sort())
+  const cached = probeCache.get(key)
+  if (cached !== undefined) return cached
+  const started = new Promise((resolve, reject) => {
     // `cwd` and an absolute runtime path are both load-bearing: a relative path leaves the profile
     // composed with no services, which the probe refuses outright.
+    const env = { ...process.env, DSH_HOME: undefined }
+    delete env.DSH_TELEMETRY_MODE
+    delete env.DSH_TELEMETRY_DISABLED
+    Object.assign(env, extraEnv)
     const child = spawn(process.execPath, [PROBE, RUNTIME_DIR], {
       cwd: RUNTIME_DIR,
-      env: { ...process.env, DSH_HOME: undefined },
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let out = ''
@@ -65,7 +81,12 @@ const probe = (() => {
       resolve(JSON.parse(out.slice(marker + '__REPORT__'.length)))
     })
   })
-})()
+  probeCache.set(key, started)
+  return started
+}
+
+/** Boot once and reuse: the profile takes seconds to settle. */
+const probe = () => bootProbe()
 
 describe.skipIf(!assembled)('the rows 0.2.0-rc.2 added', () => {
   it('keeps both telemetry rows off, and asserts the guard that keeps them off', async () => {
@@ -84,16 +105,44 @@ describe.skipIf(!assembled)('the rows 0.2.0-rc.2 added', () => {
     expect(report.services.productAnalytics).toBe(false)
   })
 
-  it('mounts the otel service, which changes nothing because its consumer is unchanged', async () => {
+  it('mounts the otel service, with the base row left in its feedback-only mode', async () => {
     // `otel` is a Service definition — it opens no channel itself; the senders are the rows that
     // consume it. The upstream web-app rows that would send product telemetry are disabled above, and
-    // `session-telemetry-otel` (base) is identical in both harness versions, down to its
-    // `mode: … || 'FEEDBACK_ONLY'` default, so this repository's behaviour is what it already was.
-    // Recorded here so the next upgrade re-checks the consumer rather than the service.
+    // since harness 0.3.0-rc.3 the base `session-telemetry-otel` row states `mode: FEEDBACK_ONLY`
+    // statically while the launcher's `readProfilePatches` applies `DSH_TELEMETRY_MODE` afterwards.
+    // This application boots through upstream's `runProfile`, so with no telemetry variable set the
+    // row keeps that feedback-only mode. Recorded here so the next upgrade re-checks the consumer
+    // rather than the service.
     const report = await probe()
     expect(report.watched.otel?.disabled).toBe(false)
     expect(report.watched.otel?.fiberState).toBe(FIBER_ACTIVE)
     expect(report.services.otel).toBe(true)
+    expect(report.telemetry?.disabled).toBe(false)
+    expect(report.telemetry?.mode).toBe('FEEDBACK_ONLY')
+  })
+
+  it('honours DSH_TELEMETRY_MODE=DISABLED through the upstream launcher, which the Host uses', async () => {
+    // The privacy switch moved from the base row's config expression into `readProfilePatches`
+    // (harness master after rc.3). The desktop Host calls upstream's `runProfile`, so the switch must
+    // keep working without any desktop-side code — and the launch environment must reach the Host's
+    // process, which `hostEnvironment` preserves. A silent regression here would fail open.
+    const report = await bootProbe({ DSH_TELEMETRY_MODE: 'DISABLED' })
+    expect(report.telemetry?.disabled).toBe(false)
+    expect(report.telemetry?.mode).toBe('DISABLED')
+  })
+
+  it('honours DSH_TELEMETRY_DISABLED=1 by disabling the row outright', async () => {
+    // The older hard opt-out patches `{ id: 'session-telemetry-otel', disabled: true }` into the
+    // composed stack. The base row lives inside one `- insert:` group, so this only works when the row
+    // id is collected from the composed entries rather than the top-level patch list — the bug the
+    // CLI's telemetry-env test records upstream.
+    const report = await bootProbe({ DSH_TELEMETRY_DISABLED: '1' })
+    expect(report.telemetry?.disabled).toBe(true)
+  })
+
+  it('fails closed on an invalid DSH_TELEMETRY_MODE', async () => {
+    const report = await bootProbe({ DSH_TELEMETRY_MODE: 'FULL' })
+    expect(report.telemetry?.mode).toBe('DISABLED')
   })
 
   it('mounts the new session-log settings row and its namespace', async () => {
