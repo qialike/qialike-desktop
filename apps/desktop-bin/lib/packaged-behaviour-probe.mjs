@@ -238,16 +238,16 @@ function readConfigOrEmpty(home) {
 /** The `region` key the shared file stores, or undefined when it stores none. */
 const readRegionKey = (home) => readConfigOrEmpty(home).region
 
-// THE ENVIRONMENT IS CLEARED OF LOCALE AND REGION, so the two paths that decide the catalogue can be
-// told apart: a launch with neither must be decided by the system language alone, and the override
-// must be the only thing that changes it. `LANGUAGE` is set explicitly for the Chinese case, which is
-// the variable the shell itself uses to pass the display languages on.
+// THE ENVIRONMENT IS CLEARED OF LOCALE AND REGION, so the default scope is deterministic and the
+// hand-edited `region` is the only thing that can narrow the catalogue (CLI 0.17.0 removed the
+// Simplified-Chinese default). `LANGUAGE` is still set explicitly for the Chinese cases, to prove
+// it is ignored now.
 //
 // DELETING FROM A COPY OF `process.env` IS NOT ENOUGH, and that is why `LOCALE_LEAK` exists: the
 // launcher merges the caller's variables over the inherited environment, so a name only deleted here
-// arrives anyway. Measured — on a build machine whose shell carries `LANG=en_US.UTF-8` the
-// Simplified-Chinese case was launched as an English machine, the CLI read that `LANG` before
-// `LANGUAGE`, and four compliance checks failed against a product that was behaving correctly.
+// arrives anyway. Measured before 0.17.0: on a build machine whose shell carries `LANG=en_US.UTF-8`
+// the Simplified-Chinese case was launched as an English machine and the old language-based rule
+// produced a different catalogue.
 const LOCALE_LEAK = ['LANG', 'LC_ALL', 'LC_MESSAGES']
 const baseEnv = { ...process.env }
 for (const name of [...LOCALE_LEAK, 'LANGUAGE', 'QIALIKE_REGION']) delete baseEnv[name]
@@ -258,7 +258,7 @@ try {
   const home = mkdtempSync(join(tmpdir(), 'qialike-behaviour-'))
   page = await open(baseEnv, home, LOCALE_LEAK)
 
-  // ── the system language, with nothing overriding it ────────────────────────
+  // ── the default scope, with nothing overriding it ──────────────────────────
   const unscoped = await catalogue(page)
   record('no locale and no override: the whole catalogue is offered',
     unscoped.total > 50 && unscoped.foreign.length > 0,
@@ -343,7 +343,18 @@ try {
   page = await open(baseEnv, home, LOCALE_LEAK)
   const scoped = await catalogue(page)
   record('after a restart the hand-edited region scopes the catalogue',
-    scoped.total < 30 && scoped.foreign.length === 0, `${String(scoped.total)} routes, foreign: none`)
+    scoped.total < 30 && scoped.foreign.length === 0 && scoped.region.override === 'cn',
+    `${String(scoped.total)} routes, foreign: none, region key: ${String(scoped.region.override)}`)
+
+  // CATEGORY BY CATEGORY, ON THE SCOPED LIST ITSELF. A single "no openai" would also pass an
+  // implementation that only checked hostnames, so the third category is the one that has to be
+  // named: `qiniu-ai` is a MAINLAND endpoint withheld because its catalogue resells foreign models.
+  for (const [category, routes] of Object.entries(COMPLIANCE_CATEGORIES)) {
+    const present = routes.filter((route) => scoped.listed.includes(route))
+    record(`region:cn withholds ${category} from the provider list`,
+      present.length === 0,
+      present.length === 0 ? `none of ${routes.join(', ')} is listed` : `listed: ${present.join(', ')}`)
+  }
 
   // ── and the interface language did not move with it ───────────────────────
   // THE SEPARATION THE PRODUCT PROMISES: region decides what may be used, the language decides how
@@ -369,43 +380,27 @@ try {
   await page.stop()
   page = undefined
 
-  // ── COMPLIANCE: a Simplified-Chinese machine, with nothing written in the file ─
+  // ── DEFAULT: a Simplified-Chinese machine, with nothing written in the file ──
   //
-  // THE REQUIREMENT, STATED THE WAY IT HAS TO HOLD: when the computer running this application has
-  // a Simplified-Chinese system language, foreign models are not offered — and that must be true
-  // with no `region` key anywhere, because the default has to be safe rather than configured.
-  //
-  // `LANGUAGE` is the channel the shell uses to tell the Host what language the machine is
-  // (see `systemLanguageOf` in apps/desktop/src/host-process.ts): the environment cannot carry it on
-  // Windows, where ICU follows the regional format instead. Setting it here exercises the same edge
-  // the shell writes, on a fresh home with no configuration at all.
-  const complianceHome = mkdtempSync(join(tmpdir(), 'qialike-behaviour-zh-'))
-  page = await open({ ...baseEnv, LANGUAGE: 'zh_Hans_CN:en_US' }, complianceHome, LOCALE_LEAK)
+  // CLI 0.17.0 removed the Simplified-Chinese default (user call, 2026-12-16): every machine shows
+  // every provider unless the user opts into `"region": "cn"`. The shell no longer passes the
+  // machine's language to the Host, and the CLI no longer reads it; setting `LANGUAGE` here proves
+  // that locale is ignored on a fresh home with no configuration at all.
+  const chineseHome = mkdtempSync(join(tmpdir(), 'qialike-behaviour-zh-'))
+  page = await open({ ...baseEnv, LANGUAGE: 'zh_Hans_CN:en_US' }, chineseHome, LOCALE_LEAK)
   const chinese = await catalogue(page)
-  record('COMPLIANCE: a Simplified-Chinese machine with no region key is offered no foreign model',
-    chinese.foreign.length === 0 && chinese.region.override === undefined,
+  record('DEFAULT: a Simplified-Chinese machine with no region key is offered the whole catalogue',
+    chinese.total > 50 && chinese.foreign.length > 0 && chinese.region.override === undefined,
     `${String(chinese.total)} routes, foreign: ${chinese.foreign.join(',') || 'none'}, `
     + `region key: ${String(chinese.region.override)}`)
-
-  // CATEGORY BY CATEGORY, ON THE LIST ITSELF. A single "no openai" would also pass an implementation
-  // that only checked hostnames, so the third category is the one that has to be named: `qiniu-ai`
-  // is a MAINLAND endpoint withheld because its catalogue resells foreign models.
-  for (const [category, routes] of Object.entries(COMPLIANCE_CATEGORIES)) {
-    const present = routes.filter((route) => chinese.listed.includes(route))
-    record(`COMPLIANCE: ${category} is absent from the provider list`,
-      present.length === 0,
-      present.length === 0 ? `none of ${routes.join(', ')} is listed` : `listed: ${present.join(', ')}`)
-  }
   await page.stop()
   page = undefined
 
-  // The other side of the same rule: Traditional Chinese is NOT the mainland, and the rule must leave
-  // that machine's catalogue alone. A test that only proved the zh-Hans case would pass on an
-  // implementation that treated every `zh` as mainland.
+  // The same default on a Traditional-Chinese machine: no language scopes the catalogue any more.
   const traditionalHome = mkdtempSync(join(tmpdir(), 'qialike-behaviour-tw-'))
   page = await open({ ...baseEnv, LANGUAGE: 'zh_Hant_TW:en_US' }, traditionalHome, LOCALE_LEAK)
   const traditional = await catalogue(page)
-  record('COMPLIANCE: Traditional Chinese keeps the whole catalogue, as the rule defines it',
+  record('DEFAULT: Traditional Chinese also keeps the whole catalogue',
     traditional.foreign.length > 0, `${String(traditional.total)} routes, `
     + `foreign: ${traditional.foreign.join(',') || 'none'}`)
 } finally {

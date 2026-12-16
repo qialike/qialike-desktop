@@ -62,28 +62,26 @@ already configured are listed whether or not their key resolves, so a provider y
 brought back from the same page. A route that holds only a key — set here, or by the CLI — offers
 **Delete key**; removing a configured route deletes its key too, and the notice says which happened.
 
-## Which providers you are offered depends on your region
+## Provider region switch
 
-The catalogue is scoped to where this machine is, so a mainland install is not offered providers it
-cannot reach or pay for. The rule is the one built into CLI `0.17.0`, and this application does not
-reimplement it — it mounts the CLI's model layer, so the two products always give the same answer.
+Every system — including a **Simplified-Chinese** one — shows all providers and all models by default.
+The rule is the one built into CLI `0.17.0`, and this application does not reimplement it — it mounts
+the CLI's model layer, so the two products always give the same answer.
 
-A machine whose system **interface language** is Simplified Chinese counts as mainland: providers
-hosted elsewhere, and providers whose own catalogue resells foreign models, are then not listed at
-all. `zh_TW` / `zh_HK` / `zh-MO` / `zh-Hant` count as elsewhere and keep everything, and a provider
-you added yourself is never left out.
-
-**If the guess is wrong**, set it yourself. `region` in `~/.dsh/qialike.json` wins for every run;
-`QIALIKE_REGION=cn|global` applies to one run. Either also accepts `china` / `mainland` and `intl` /
-`world`, and an unrecognised value is ignored rather than honoured.
+To show mainland-hosted providers only, flip the switch in `~/.dsh/qialike.json`:
 
 ```json
-{ "region": "global" }
+{ "region": "cn" }
 ```
 
-There is no region control in the interface — the key is edited by hand, and a change takes effect on
-the next launch. Prefer the file to the variable: an icon click on Windows or macOS inherits no shell
-environment.
+With `"region": "cn"`, providers hosted elsewhere and providers whose own catalogue resells foreign
+models are not listed at all; a provider you added yourself is never left out. `"region": "global"`
+states the default explicitly, and `QIALIKE_REGION=cn|global` does the same for one run. Both also
+accept `china` / `mainland` and `intl` / `world`; an unrecognised value falls back to the default
+`global`. When both are set the config file wins, and either takes effect on the next launch.
+
+There is no region control in the interface — the key is edited by hand. Prefer the file to the
+variable: an icon click on Windows or macOS inherits no shell environment.
 
 ## Putting a directory off limits
 

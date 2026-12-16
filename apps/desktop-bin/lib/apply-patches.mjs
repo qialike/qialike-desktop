@@ -1,16 +1,17 @@
 /**
- * Apply the fourteen build-time patches to a farm.
+ * Apply the fifteen build-time patches to a farm.
  *
- * Four of them come from the qialike CLI's `harness-patches/` directory and are
- * imported by path; the other ten live in this repository. All fourteen edit
+ * Five of them come from the qialike CLI's `harness-patches/` directory and are
+ * imported by path; the other ten live in this repository. All fifteen edit
  * **copies in the farm**, never the harness checkout (DESIGN §3 D12).
  *
  * The count here said "five" until 2026-10-12, and by then it had been wrong for
  * two patches' worth of history. It is derived from the `applied[...]`
  * assignments below rather than from memory — those are the registry, and a patch
  * that is registered but uncounted is exactly how this drifted. It said "seven"
- * until the self-kill guard joined, and "eight" until CLI 0.16.4's protected-roots
- * patch joined, which is the same rule applied again: this comment is the one place
+ * until the self-kill guard joined, "eight" until CLI 0.16.4's protected-roots
+ * patch joined, and "fourteen" until CLI 0.17.0's root-agent-name patch joined,
+ * which is the same rule applied again: this comment is the one place
  * the number is written down without being derived.
  *
  * The Web dist is the one input the farm does not carry, because it is read
@@ -21,8 +22,9 @@
  * Why the CLI's modules are imported rather than reimplemented: they are already
  * parameterized to the point of being location-independent — their entry points
  * are `patchDeleteConstraint({root, readFile, writeFile, log})`,
- * `patchPolicyAndHygiene({root, dirs, readFile, writeFile, log})` and
- * `patchNoSelfKill({root, readFile, writeFile, log})`, they import nothing but
+ * `patchPolicyAndHygiene({root, dirs, readFile, writeFile, log})`,
+ * `patchNoSelfKill({root, readFile, writeFile, log})` and
+ * `patchRootAgentName({root, readFile, writeFile, log})`, they import nothing but
  * `node:fs`, and they resolve their target files from `root`. There is no path or
  * global that ties them to the CLI tree, so a copy here would be pure duplication
  * of security-relevant edit sets.
@@ -86,6 +88,16 @@ const CLI_PATCH_MODULES = [
     id: 'no-self-kill',
     relativePath: 'apps/tui-bin/harness-patches/no-self-kill.mjs',
     requiredExports: ['patchNoSelfKill'],
+  },
+  {
+    // The root agent introduces itself to the model as `qialike`, not upstream's `lead`:
+    // the name reaches the model through the `subagent:identity` runtime context,
+    // `list_agents`, and `send_message` / `interrupt_agent` addressing. CLI 0.17.0; the
+    // module rewrites the vendored subagent / tool-subagent / OAR description files and
+    // the session-format reserved-child-name validator, all in the farm.
+    id: 'root-agent-name',
+    relativePath: 'apps/tui-bin/harness-patches/root-agent-name.mjs',
+    requiredExports: ['patchRootAgentName'],
   },
 ]
 
@@ -180,6 +192,12 @@ export async function applyHarnessPatches({ farmDir, version, log = () => {} }) 
   // so a failure in a security-relevant edit reports before one in a cosmetic one.
   const noSelfKill = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[3])
   applied['no-self-kill'] = noSelfKill.patchNoSelfKill({ root: farmDir, log })
+
+  // The model-facing root agent name is this product's, not the harness's `lead` (CLI
+  // 0.17.0). It edits the subagent packages and the v3->v4 format validator, so it has no
+  // ordering relationship with the sandbox or client patches.
+  const rootAgentName = await loadCliPatchModule(qialike, CLI_PATCH_MODULES[4])
+  applied['root-agent-name'] = rootAgentName.patchRootAgentName({ root: farmDir, log })
 
   // Keep apply_patch off by default: harness 0.3.0 changed tool-fs to default it to the
   // resolved `edit` value, while this product keeps fs-observation-policy on (the tool

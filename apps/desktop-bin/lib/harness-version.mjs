@@ -271,13 +271,13 @@ export const HARNESS_VERSION_MIN = '0.1.0-rc.7'
  *     `dsh-client-ui-primitives/lib/assets/vendor/katex/dist/fonts` with no licence beside them.
  *     `fontsIn` counts both directories and the inlined notice's evidence names the new one.
  *
- * Verified on this machine: build applies all fourteen patches and assembles a 407.5 MB runtime;
- * `pnpm typecheck` is clean; `pnpm test` is green (1308 passed / 4 skipped in the full run); the
- * composed profile boots (13/13), the provider catalogue and region-scope suites still resolve the
- * CLI's 48 templates through the mounted model layer, and every row this bundle patches still exists
- * in the same bundle (`fs-observation-policy`, `web`, `system-prompt`, `tool-fs`, `llm-pi-ai`,
- * `llm-deepseek`, `llm-deepseek-account`, `ui-settings-models`, `ui-brand-official`,
- * `ui-settings-account`, `ui-account-notifications`).
+ * Verified on this machine: build applies all fifteen patches and assembles a 407.5 MB runtime;
+ * `pnpm typecheck` is clean; `pnpm test` is green (the full run's counts are recorded in the
+ * maintainers' update log); the composed profile boots (13/13), the provider catalogue and
+ * region-scope suites still resolve the CLI's 48 templates through the mounted model layer, and
+ * every row this bundle patches still exists in the same bundle (`fs-observation-policy`, `web`,
+ * `system-prompt`, `tool-fs`, `llm-pi-ai`, `llm-deepseek`, `llm-deepseek-account`,
+ * `ui-settings-models`, `ui-brand-official`, `ui-settings-account`, `ui-account-notifications`).
  */
 export const HARNESS_VERSION_MAX = '0.3.0-rc.2'
 
@@ -731,22 +731,44 @@ export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.2'
  * `theme-plugin` and `selftest`) is unchanged byte for byte, and the package's `exports` map is
  * identical between the two tags.
  *
- * 0.16.5 -> 0.17.0 IS THE CLI'S OWN ADAPTATION TO THAT HARNESS BUMP, AND THE PROVIDER LAYER DOES NOT
- * MOVE. `git diff v0.16.5..v0.17.0` touches `export.tsx`, `index.tsx`, `log-frames.ts`,
- * `log-row-codec.ts`, `session-files.ts`, `cordis.patch.yml`, the two shared harness patches
- * (`no-self-kill.mjs`, `protected-roots.mjs`) and the version; `llm.ts`, `models.ts`, `opencode.ts`,
- * `china-gateways.ts`, `foreign-gateways.ts`, `fs-tools.ts`, `read-policy.ts`, `bash-policy.ts` and
- * `security-paths.ts` are untouched. Measured on the built package: `llm.js` is still 159,638 bytes,
- * `PROVIDER_TEMPLATES` stays 48 with the same route set, `DEEPSEEK_OFFICIAL_ROUTE` and both
- * `QIALIKE_BEE_ROUTES` are unchanged, the `exports` map is identical apart from the version, and
- * every member `types/qialike-app.d.ts` declares still resolves.
+ * 0.16.5 -> 0.17.0 IS THE CLI'S OWN ADAPTATION TO THAT HARNESS BUMP, AND ITS CATALOGUE DOES NOT MOVE.
+ * `git diff v0.16.5..299af30` touches `export.tsx`, `index.tsx`, `log-frames.ts`, `log-row-codec.ts`,
+ * `session-files.ts`, `region.ts`, `config.ts`, `cordis.patch.yml`, the three shared harness patches
+ * (`no-self-kill.mjs`, `protected-roots.mjs`, `root-agent-name.mjs`) and the version; `llm.ts`,
+ * `models.ts`, `opencode.ts`, `china-gateways.ts`, `foreign-gateways.ts`, `fs-tools.ts`,
+ * `read-policy.ts`, `bash-policy.ts` and `security-paths.ts` are untouched. Measured on the built
+ * package: `PROVIDER_TEMPLATES` stays 48 with the same route set (48 core / 64 total / 62 mounted),
+ * `DEEPSEEK_OFFICIAL_ROUTE` and both `QIALIKE_BEE_ROUTES` are unchanged, the `exports` map is
+ * identical apart from the version, and every member `types/qialike-app.d.ts` declares still
+ * resolves. `llm.js` is 157,843 bytes and `models.js` 101,028 (159,638 / 102,823 at the first 0.17.0
+ * revision): the bytes differ because `region.ts` is bundled into both, not because a route or
+ * template moved.
  *
- * THE TWO CLI CHANGES THAT REACH THIS REPOSITORY are the ones recorded under
- * {@link HARNESS_VERSION_MAX}: the protected-roots patch now also edits
- * `@deepseek-ai/dsh-util-bwrap` (harness 0.3.0 moved bwrap there), and the self-kill patch finds its
- * multi-line validator's closing line. The CLI's own `export.tsx` also learned the v4
- * `message.isError` flag; this application's session export has its own fold and reads that flag too.
- * Its `index.tsx`/log modules are TUI-only and never mounted here.
+ * THE 0.17.0 REVISION THAT MOVED ITS TAG BEFORE RELEASE (`779e3fe` -> `299af30`, still version 0.17.0)
+ * ADDED TWO CHANGES THIS REPOSITORY HAD TO SYNC:
+ *   · **Region default reversed** (user call, 2026-12-16: 简体中文系统默认显示所有模型供应商).
+ *     Every machine now shows the full catalogue whatever its system language; scoping is an explicit
+ *     opt-in through `{"region": "cn"}` in `qialike.json` or `QIALIKE_REGION=cn` (`global` states the
+ *     default; an unrecognised value falls back to `global`). The CLI's `region.ts` no longer reads
+ *     the locale; accordingly the desktop shell stops passing `LANGUAGE` to the Host and drops the
+ *     `MachineLanguages` / `QIALIKE_SHELL_LOCALES` plumbing plus the language diagnostics in the
+ *     provider payload. `tests/region-scope.test.mjs`, `providers-api-probe`/`packaged-behaviour-probe`,
+ *     the provider comments and both READMEs assert the new default;
+ *   · **Root agent name** (user call, 2026-12-16): the model-facing name of the root agent changes
+ *     from upstream's `lead` to `qialike` through the CLI's new build-time patch
+ *     `apps/tui-bin/harness-patches/root-agent-name.mjs` (8 vendored files: subagent constant/guard/
+ *     naming, `lib/types/names.js`, tool-subagent and OAR descriptions, session-format-v3-to-v4
+ *     reserved-name validator). This build imports that patch by path as the fifth CLI shared patch
+ *     and applies it to the farm in `apply-patches.mjs`; `tests/root-agent-name-patch.test.mjs` pins
+ *     the anchors, the rewrite and the wiring.
+ *   The CLI recorded both in its maintainers' update log only, deliberately not in its `CHANGELOG`;
+ *   the desktop `CHANGELOG` likewise stays unchanged (recorded here and in the update log instead).
+ *
+ * THE TWO CLI CHANGES FROM THE FIRST 0.17.0 REVISION ARE recorded under {@link HARNESS_VERSION_MAX}:
+ * the protected-roots patch now also edits `@deepseek-ai/dsh-util-bwrap` (harness 0.3.0 moved bwrap
+ * there), and the self-kill patch finds its multi-line validator's closing line. The CLI's own
+ * `export.tsx` also learned the v4 `message.isError` flag; this application's session export has its
+ * own fold and reads that flag too. Its `index.tsx`/log modules are TUI-only and never mounted here.
  *
  * WORTH KNOWING FOR THE NEXT READER: the rule these fixes encode — a patch installs itself, a minor or
  * major asks the user — is the CLI's, and lives in `upgrade-policy.ts`, which this build does not

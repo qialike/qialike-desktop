@@ -131,8 +131,8 @@ const GATEWAY_GROUPS: readonly { key: string, routes: readonly string[] }[] = [
  *
  * 62 IS THE MOUNTED TOTAL, NOT THE TABLE TOTAL (CLI 0.16.4): 48 core templates,
  * minus the two Bee rows their own switch withdraws, plus the builtin route, plus
- * the fifteen group routes. On a mainland machine the region rule then withholds
- * every route whose endpoint is not hosted there, so the same page shows far fewer
+ * the fifteen group routes. With `"region": "cn"` the region rule then withholds
+ * every route whose endpoint is not hosted in the mainland, so the same page shows far fewer
  * — the arithmetic lives in the CLI's `region.ts`, and this package does not repeat
  * it. See the note on the region rule directly below.
  */
@@ -144,14 +144,17 @@ const ALL_TEMPLATES: readonly TuiProviderTemplate[] = [
 ]
 
 /*
- * THE REGION RULE ARRIVES WITH THE CLI, AND IS NOT REPEATED HERE (CLI 0.16.1).
+ * THE REGION RULE ARRIVES WITH THE CLI, AND IS NOT REPEATED HERE (CLI 0.17.0).
  *
- * A mainland machine — decided by the SYSTEM LANGUAGE being Simplified Chinese, so
- * `zh_TW` / `zh_HK` / `zh-Hant` count as elsewhere — sees only providers whose
- * endpoint is hosted in the mainland; everywhere else sees all of them. A provider
- * whose own catalogue resells foreign models is withheld WHOLE, and a route the
- * user wrote by hand in `qialike.json` is never withheld. The two overrides are
- * `QIALIKE_REGION` (one run) and `region` in `qialike.json` (every run, and it wins).
+ * EVERY MACHINE DEFAULTS TO ALL PROVIDERS, whatever its system language (CLI 0.17.0
+ * removed the Simplified-Chinese default). Scoping is an explicit opt-in: with
+ * `"region": "cn"` in `qialike.json` — or `QIALIKE_REGION=cn` for one run — only
+ * providers whose endpoint is hosted in the mainland are offered. A provider whose
+ * own catalogue resells foreign models is withheld WHOLE under that scope, and a
+ * route the user wrote by hand in `qialike.json` is never withheld. `region` in the
+ * file wins over the environment, and both accept `cn` / `china` / `mainland` and
+ * `global` / `intl` / `world`; an unrecognised value falls back to the default
+ * `global`.
  *
  * WHY NOTHING IN THIS FILE IMPLEMENTS THAT. `qialike-llm` mounts the CLI's own
  * provider plugin, so the decision is made once, by the CLI. A second implementation
@@ -162,9 +165,9 @@ const ALL_TEMPLATES: readonly TuiProviderTemplate[] = [
  * CLI applies the region inside its own `templateService.list()` — `hiddenRoutes()`
  * keeps reporting only what was withdrawn by a switch (Bee, a gateway group, this
  * API's own disables). So a page that asked the withdrawal set measured NOTHING about
- * the region: on a mainland machine it listed every foreign endpoint as enabled while
- * the model layer served 18 of 58 routes, and "Add provider" would have let a user key
- * a route that can never answer. Measured on a real boot, both regions, in
+ * the region: in the cn scope it listed every foreign endpoint as enabled while the
+ * model layer served only the mainland routes, and "Add provider" would have let a
+ * user key a route that can never answer. Measured on a real boot, both scopes, in
  * `tests/region-scope.test.mjs`.
  *
  * WHAT THIS MODULE DOES INSTEAD. `enabled` is derived from the ADAPTER's route set —
@@ -209,13 +212,11 @@ interface QialikeConfig {
   llm?: { providers?: Record<string, TuiProviderProfile> }
   hidden_providers?: readonly string[]
   /**
-   * The CLI's durable region override — `'cn'` or `'global'`.
+   * The CLI's durable region scope — `'cn'` or `'global'` (default `'global'`).
    *
    * NOT THIS MODULE'S INVENTIONS: the CLI defines this key (`region` in `qialike-app/src/region.ts`),
-   * reads it on every launch, and ranks it ABOVE both the environment variable and the system
-   * language. This module only writes it, because it is the one thing a user needs when the machine's
-   * language does not describe where it is: a Chinese-language laptop in a company that bills an
-   * overseas account, or an English-language machine that must stay on the mainland catalogue.
+   * reads it on every launch, and ranks it ABOVE the environment variable. This module only reads it;
+   * the desktop offers no control for it, so the key is edited by hand in `qialike.json`.
    */
   region?: unknown
   [key: string]: unknown
@@ -292,11 +293,12 @@ function hiddenRoutes(config: QialikeConfig = readConfig()): readonly string[] {
  * THE REGION IS NOT WRITTEN BY THIS APPLICATION, AND THAT IS THE PRODUCT DECISION.
  *
  * Which providers — and which models inside them — may be used is decided by the CLI from the
- * `region` key in the shared `qialike.json`, or from the system language when that key is absent.
- * The desktop READS that answer and never writes it: the key is edited by hand in the file, like the
- * other compliance-relevant settings it shares with the terminal. There is therefore no `setRegion`
- * operation below, and `tests/providers-settings.test.mjs` asserts that neither bundle offers one —
- * a hidden write path to a compliance setting would be worse than no control at all.
+ * `region` key in the shared `qialike.json` (default `global`; set `cn` to show mainland-hosted
+ * providers only) or from `QIALIKE_REGION` for one run. The desktop READS that answer and never
+ * writes it: the key is edited by hand in the file, like the other shared settings it inherits from
+ * the terminal. There is therefore no `setRegion` operation below, and
+ * `tests/providers-settings.test.mjs` asserts that neither bundle offers one — a hidden write path to
+ * a shared setting would be worse than no control at all.
  *
  * What the page does say is where the key lives: it already names the configuration file, and the
  * sentence beside it points at `region` for the user who wonders why part of the catalogue is absent.
@@ -350,8 +352,8 @@ function parseRegionValue(value: unknown): Region | undefined {
  * The durable override stored in `qialike.json`, when it is a value the CLI would accept.
  *
  * A DIFFERENT CASE FROM A MISSING KEY, which is why this is a separate function: `undefined` means
- * "no override, the system language decides", while an unrecognised string means someone hand-edited
- * the file and the CLI falls through to the environment and then the language — exactly as if the key
+ * "no override, the default `global` applies", while an unrecognised string means someone hand-edited
+ * the file and the CLI falls through to the environment and then the default — exactly as if the key
  * were absent. Both are reported as no override rather than as a value that took effect, and the
  * parsing is {@link parseRegionValue} rather than an equality check, so `"Cn "` and `china` are
  * honoured here exactly as they are by the CLI.
@@ -411,7 +413,7 @@ interface TemplateService {
  * stop withholding anything.
  *
  * WHY NOT RE-DERIVE THE RULE HERE. The CLI owns the table (endpoint-based, explicit, not
- * derived from hostnames) and the region value (config key, env var, system language). A
+ * derived from hostnames) and the region value (config key, env var, default global). A
  * copy would drift the moment a row is added upstream. This reads the CLI's own answer out
  * of its own two lists instead.
  */
@@ -485,8 +487,9 @@ function stillWithheldMessage(scope: Context, route: string): string {
     return `the route stayed disabled after the reload: ${route} is still in the withdrawn set `
       + '(its gateway group may be switched off, or the provider row could not be restarted)'
   }
-  return `${route} is still not served by the model layer, and no switch here can change that: this `
-    + "machine's region withholds every provider whose endpoint is not hosted there. The region is not "
+  return `${route} is still not served by the model layer, and no switch here can change that: the `
+    + 'configured `region: cn` scope withholds every provider whose endpoint is not hosted in the '
+    + 'mainland. The region is not '
     + `set from this page — edit \`region\` in ${configPath()} (cn | global) and restart, or set the `
     + 'QIALIKE_REGION environment variable for one run.'
 }
@@ -688,54 +691,16 @@ async function describeProviders(ctx: Context): Promise<{
    * a maintainer reading `/api/qialike/providers` — say which overrides were in play when a
    * catalogue was observed, without re-deriving them from the file and the environment separately.
    *
-   * NOT THE RESOLVED REGION, DELIBERATELY. The CLI's answer is `config ?? env ?? system language`,
-   * and this module cannot ask it: `region()` is not exported, and re-deriving the language
-   * predicate here would be the second implementation the note above refuses. So the payload reports
-   * the two things that ARE knowable, and a missing `override` means "the CLI's own language rule
-   * decides", which is the CLI's definition of that absence.
+   * NOT THE RESOLVED REGION, DELIBERATELY. The CLI's answer is `config ?? env ?? 'global'`, and
+   * this module cannot ask it: `region()` is not exported, and the SDK does not expose the resolved
+   * value. So the payload reports the two things that ARE knowable, and a missing `override` means
+   * "the CLI default (`global`) applies", which is the CLI's definition of that absence.
    */
   region: {
     /** What `qialike.json` stores, when it is a value the CLI would honour. */
     override: Region | undefined
     /** What `QIALIKE_REGION` names in this process, when it is a value the CLI would honour. */
     envOverride: Region | undefined
-    /**
-     * The language inputs THIS process can see, verbatim — the diagnostic for a wrong region.
-     *
-     * WHY IT IS HERE. When the catalogue is not scoped the way a machine expects, the question is
-     * always "what did the Host actually receive?" — and until this field existed it could only be
-     * answered by rebuilding the application with a print. The chain is: the shell reads the OS
-     * display languages (`app.getPreferredSystemLanguages()`), passes them as `LANGUAGE` because a
-     * Windows launch sets no `LC_ALL`/`LANG`, and the CLI reads the FIRST entry of that list. So the
-     * four values below are the entire input to the decision, and a Chinese machine that is not
-     * scoped will show which link is wrong: `LANGUAGE` absent means the shell did not pass anything
-     * (an older build, or an environment that already named a locale), and `LANGUAGE` starting with
-     * a non-`zh` tag means the OS put another language first.
-     *
-     * Reported rather than acted on: nothing in this module changes the region, and `intlLocale` is
-     * included because ICU is the CLI's last resort — on Windows it follows the regional format, not
-     * the display language, which is exactly the mismatch the shell's `LANGUAGE` exists to close.
-     */
-    environment: {
-      LANGUAGE: string | undefined
-      LANG: string | undefined
-      LC_ALL: string | undefined
-      LC_MESSAGES: string | undefined
-      intlLocale: string | undefined
-      /**
-       * What the shell saw, before it chose what to pass: `interface language, system locale, …`.
-       *
-       * THE DIAGNOSTIC FOR THE REPORT THAT PROMPTED IT. A Chinese machine that is not scoped is a
-       * question about which of the machine's own answers was surfaced — and the shell's list is the
-       * only place that answers it. It is the raw order the shell collected (interface language first,
-       * then the system locale, then the display-language preference list), joined by commas, so a
-       * report can show at a glance whether the interface language was even present.
-       *
-       * `undefined` when launched by something other than this shell (a probe, the CLI), which is
-       * itself a useful fact.
-       */
-      shellLocales: string | undefined
-    }
   }
   /** The selection this profile would use before a session picks its own. */
   defaultModel: { provider: string, model: string, reasoningEffort?: string } | null
@@ -889,23 +854,6 @@ async function describeProviders(ctx: Context): Promise<{
     region: {
       override: storedRegion(config),
       envOverride: environmentRegion(),
-      // VERBATIM, because the point is to see the inputs the CLI will read rather than a
-      // normalisation of them. `intlLocale` is ICU's answer — the CLI's last resort, and on Windows
-      // the one that follows the regional format instead of the display language.
-      environment: {
-        LANGUAGE: process.env.LANGUAGE,
-        LANG: process.env.LANG,
-        LC_ALL: process.env.LC_ALL,
-        LC_MESSAGES: process.env.LC_MESSAGES,
-        shellLocales: process.env.QIALIKE_SHELL_LOCALES,
-        intlLocale: (() => {
-          try {
-            return Intl.DateTimeFormat().resolvedOptions().locale || undefined
-          } catch {
-            return undefined
-          }
-        })(),
-      },
     },
     defaultModel,
   }
@@ -1246,7 +1194,7 @@ async function mutate(ctx: Context, body: Record<string, unknown>, scope: () => 
     return { ok: true, remounted: false, keyRemoved: hadKey }
   }
 
-  // THERE IS NO `setRegion`, DELIBERATELY. The region is a compliance setting shared with the CLI and
+  // THERE IS NO `setRegion`, DELIBERATELY. The region is a shared setting with the CLI and
   // it is edited by hand in `qialike.json`; this application reads the answer and never writes it. An
   // operation here would be a second, undocumented way to change it — reachable from any page script
   // — which is exactly the kind of hidden write path the rest of this module refuses (see the note at

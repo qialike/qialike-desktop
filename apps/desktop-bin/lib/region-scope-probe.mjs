@@ -5,20 +5,20 @@
  * region, for the same reason the other probes are children: `runProfile` mounts a
  * real profile and takes over process lifetime.
  *
- * WHY THIS SUITE EXISTS AT ALL. CLI 0.16.1 scopes the provider catalogue to the
- * machine's region, and this application inherits that by mounting the CLI's own
- * provider plugin rather than copying its tables. "Inherits" is a claim about
- * behaviour, and until this probe existed nothing here measured it: the other
- * provider suites pin `QIALIKE_REGION=global` precisely so their derived totals stay
- * apples to apples, which means they would all stay green if the scoping silently
- * stopped working.
+ * WHY THIS SUITE EXISTS AT ALL. The CLI owns the provider-catalogue scope
+ * (`region: cn` opts into mainland-only; every machine defaults to all providers since
+ * CLI 0.17.0), and this application inherits that by mounting the CLI's own provider
+ * plugin rather than copying its tables. "Inherits" is a claim about behaviour, and
+ * until this probe existed nothing here measured it: the other provider suites pin
+ * `QIALIKE_REGION=global` precisely so their derived totals stay apples to apples,
+ * which means they would all stay green if the scoping silently stopped working.
  *
  * WHAT IT REPORTS, and why each half is needed:
  *
  *   · `registered`  the adapter's route set — what can actually answer a request;
  *   · `hidden`      the `tuiLlmTemplates` service's withdrawal set, which is where the
- *                   region decision lands (CLI 0.16.1 unions it into the same set the
- *                   Bee switch uses);
+ *                   region decision lands (CLI unions it into the same set the Bee switch
+ *                   uses);
  *   · `page`        the settings route's own view, one row per catalogue template with
  *                   its `enabled` flag. This application does NOT recompute the region
  *                   rule, so the only thing that can keep the page and the adapter
@@ -27,21 +27,21 @@
  *
  * AND ONE HAND-CONFIGURED ROUTE. The CLI's fourth rule is "a route the user wrote by
  * hand is never withheld", so the throwaway home seeds one: a route no template
- * declares, with its own endpoint. It must survive BOTH regions — that is the whole
- * point of the rule, and it is invisible to every static check.
+ * declares, with its own endpoint. It must survive both scope settings — that is the
+ * whole point of the rule, and it is invisible to every static check.
  *
  * Usage: `node region-scope-probe.mjs <runtimeDir> <cn|global|auto> [configRegion] [disabledCsv]`
  *
  *   · `<cn|global|auto>`  `QIALIKE_REGION` for the boot — or `auto` to leave it UNSET, which
- *                       is how every real launch decides: the system language does it, and the
- *                       caller controls that through `LANG` / `LC_ALL` / `LANGUAGE` on the
- *                       child's environment. A probe that only ever passes a value in cannot
- *                       tell whether the locale path works;
+ *                       is the default scope (`global`) and how every real launch decides
+ *                       when there is no override. The caller can still set `LANG` /
+ *                       `LC_*` on the child to prove the machine language is no longer
+ *                       consulted;
  *   · `[configRegion]`  when given, also written to `qialike.json` as `region` — the
  *                       durable override, which outranks the environment;
  *   · `[disabledCsv]`   comma-separated routes written to `hidden_providers`, i.e. what the
  *                       user switched off on the page. A route that is ALSO withheld by the
- *                       region must still stay off the list — that overlap is the defect
+ *                       cn scope must still stay off the list — that overlap is the defect
  *                       this argument exists to exercise.
  *
  * Prints one JSON object.
@@ -65,12 +65,12 @@ process.env.DSH_HOME = home
 // Set BEFORE the profile mounts: the CLI's `region()` is memoised on first use, which
 // is exactly what a real launch does.
 //
-// `auto` MEANS "NO OVERRIDE" and is the only mode that exercises the system-language rule
-// itself. The other two pass a value in, so a suite built on them alone can be green while
-// the locale path — the one every real launch takes — is broken. The variable is DELETED
-// rather than left alone because the suite inherits the runner's environment: a developer
-// whose shell exports QIALIKE_REGION would otherwise turn the locale case into a repeat of
-// the override case without saying so.
+// `auto` MEANS "NO OVERRIDE" and is the only mode that exercises the default scope itself
+// (`global` since CLI 0.17.0). The other two pass a value in, so a suite built on them alone
+// can be green while the default path — the one every real launch takes — is broken. The
+// variable is DELETED rather than left alone because the suite inherits the runner's
+// environment: a developer whose shell exports QIALIKE_REGION would otherwise turn the
+// default case into a repeat of the override case without saying so.
 if (region === 'auto') delete process.env.QIALIKE_REGION
 else process.env.QIALIKE_REGION = region
 
