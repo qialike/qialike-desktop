@@ -13,7 +13,7 @@ development record, which is not published with this repository.
 
 ### Changed
 
-- **Harness `0.3.0-rc.2`, CLI `0.17.0`** — the session format is now v4; the provider catalogue, limits and gateway tables are unchanged.
+- **Harness `0.3.0-rc.3`, CLI `0.17.0`** — the session format is now v4; the provider catalogue, limits and gateway tables are unchanged.
 
 ### Added
 
