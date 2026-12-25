@@ -19,7 +19,7 @@
  * Keep each declaration to what is actually called. A speculative member is a
  * claim about the harness that nothing verifies.
  *
- * Verified against deepseek-harness 0.3.0-rc.3.
+ * Verified against deepseek-harness 0.3.0-rc.5.
  */
 
 declare module '@deepseek-ai/cordis' {

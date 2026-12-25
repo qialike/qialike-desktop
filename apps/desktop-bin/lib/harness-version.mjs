@@ -306,8 +306,40 @@ export const HARNESS_VERSION_MIN = '0.1.0-rc.7'
  * every row this bundle patches still exists in the same bundle (`fs-observation-policy`, `web`,
  * `system-prompt`, `tool-fs`, `llm-pi-ai`, `llm-deepseek`, `llm-deepseek-account`,
  * `ui-settings-models`, `ui-brand-official`, `ui-settings-account`, `ui-account-notifications`).
+ *
+ * 0.3.0-rc.3 -> 0.3.0-rc.5 IS ELEVEN COMMITS, AND NONE MOVED AN INTERFACE OR A PATCH ANCHOR. Measured
+ * on `dsh-v0.3.0-rc.5` (`42235f1263`, the rc.5 release merge):
+ *   · `fix(bash)` and `fix(pwsh)` accept an omitted `description` at execution and replay while
+ *     keeping the model schema strict — `required: ['description', 'command']` stays advertised and
+ *     a supplied description must still be a non-blank string. `presentCall` omits the description
+ *     rather than printing `undefined`. The shared `no-self-kill` patch still finds its anchor: it
+ *     inserts its guard after the same multi-line validator call (that call's options object did not
+ *     move), and the farm copies remain patched;
+ *   · `fix(ui-tool)` keeps a shell result that outlives its timeout and moves to a background job on
+ *     the generic card instead of inferring a completed status: `isSpilledShellCall` broadened into
+ *     `isStatuslessShellCall` with the `[still running after …ms; moved to background job …]` marker,
+ *     and a one-shot call whose description is omitted is recognized by the result's recorded `cwd`.
+ *     This application does not patch `ui-tool`, so it inherits both changes untouched;
+ *   · the release tag does NOT carry the master refactor of telemetry mode selection. The base
+ *     `session-telemetry-otel` row again states `mode: !!js process.env.DSH_TELEMETRY_MODE ||
+ *     'FEEDBACK_ONLY'`, and `dsh-app-boot`'s `readProfilePatches` applies only
+ *     `DSH_TELEMETRY_DISABLED`. Both documented switches still work through upstream's `runProfile`:
+ *     unset and `DISABLED` are evaluated by the base expression, and `DSH_TELEMETRY_DISABLED=1`
+ *     disables the row; an invalid mode fails the row's schema validation, so no
+ *     `sessionTelemetry` backend registers (fail closed) with a boot warning rather than the
+ *     master launcher's coercion to `DISABLED`. `profile-additions-probe` now reports the effective
+ *     mode from `sessionTelemetry.sharing` rather than reading the raw `config.mode` (which is the
+ *     unevaluated `{ __jsExpr }` object on rc.5);
+ *   · the remaining commits are two releases, two merges, the `pwsh` snapshot alignment, the
+ *     webworker preview fixture samples, and README updates. No slot key, no theme token, no
+ *     profile row and no session format moved: v4 stays the format, the 48 provider templates and
+ *     both CLI ceilings agree, and all fifteen build patches still apply unchanged. Only the
+ *     `@deepseek-ai/*` package versions and the two shell tools / `ui-tool` artifacts differ.
+ *
+ * Verified after this bump: build applies all fifteen patches and reassembles the runtime tree;
+ * `pnpm typecheck` is clean and `pnpm test` is green on the rc.5 checkout and CLI 0.18.0 build.
  */
-export const HARNESS_VERSION_MAX = '0.3.0-rc.3'
+export const HARNESS_VERSION_MAX = '0.3.0-rc.5'
 
 /** The qialike CLI's floor, recorded so drift between the two products is visible in review. */
 export const CLI_HARNESS_VERSION_MIN = '0.1.0-rc.7'
@@ -357,8 +389,13 @@ export const CLI_HARNESS_VERSION_MIN = '0.1.0-rc.7'
  * MOVED TO 0.3.0-rc.3 WHEN THE CLI'S v0.17.0 TAG MOVED TO `03b94d5` (still version 0.17.0, adapted to
  * the rc.3 checkout). Both ceilings still agree (`0.3.0-rc.3`), both floors stay `0.1.0-rc.7`, and
  * the session format stays v4, so the shared `$DSH_HOME` remains safe.
+ *
+ * MOVED TO 0.3.0-rc.5 WITH CLI 0.18.0 (`8ea164e`). Its build and CI pin read `0.3.0-rc.5`, so both
+ * ceilings still agree; the floor stays `0.1.0-rc.7`, the session format stays v4, and the provider
+ * layer this application mounts is byte-identical (see {@link CLI_VERSION}), so the shared
+ * `$DSH_HOME` remains safe.
  */
-export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.3'
+export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.5'
 
 /**
  * The qialike CLI release this build is validated against.
@@ -820,8 +857,23 @@ export const CLI_HARNESS_VERSION_MAX = '0.3.0-rc.3'
  * all: `UpdateCoordinator` hands the feed to `electron-updater`, which compares with `semver.gt` and
  * nothing else, so a 0.10.0 there takes the same path a 0.9.4 does and installs on quit. Reading the
  * CLI's changelog is how one would wrongly assume otherwise.
+ *
+ * 0.17.0 -> 0.18.0 IS THE CLI'S ADAPTATION TO HARNESS 0.3.0-rc.5 PLUS A TUI-ONLY VERSION DISPLAY CHANGE.
+ * `git diff v0.17.0..v0.18.0` (`03b94d5` -> `8ea164e`) touches `apps/tui-bin/build.mjs` (the pinned bun
+ * devDependency fallback), `packages/qialike-app/src/{hero-layout,index,panels/conversation,
+ * version-footer}.ts(x)` and the version fields; `llm.ts`, `models.ts`, `opencode.ts`,
+ * `china-gateways.ts`, `foreign-gateways.ts`, `fs-tools.ts`, `read-policy.ts`, `bash-policy.ts`,
+ * `security-paths.ts` and the shared harness patches are untouched. The built package confirms it:
+ * `llm.js` is still 157,843 bytes, `models.js` 101,028, `fs-tools.js` 5,841, and `PROVIDER_TEMPLATES`
+ * stays 48 with the same route set, `DEEPSEEK_OFFICIAL_ROUTE` and both `QIALIKE_BEE_ROUTES` unchanged;
+ * `exports` is unchanged apart from the version, and every member declared in `types/qialike-app.d.ts`
+ * still resolves with the same kind. Only `index.js` moved (381,970 -> 381,934 bytes): the TUI footer
+ * now reads `qialike base: <version>`, the hero caption `Base Ver: <version>`, and the beta/dev build
+ * channel is no longer printed. No desktop surface mounts that TUI entry, so neither change reaches
+ * this application's UI; the CLI records the bump in its own changelog, and the desktop inherits no
+ * provider or catalogue change.
  */
-export const CLI_VERSION = '0.17.0'
+export const CLI_VERSION = '0.18.0'
 
 /** Read and parse a JSON file, with the path in the failure. */
 function readJson(file) {

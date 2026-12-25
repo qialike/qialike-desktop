@@ -79,6 +79,15 @@
  * revision — the difference is `region.ts`, whose default scope changed to global with an explicit
  * `region: cn` opt-in; the catalogue itself did not move). The TUI launcher's telemetry module is
  * not part of the staged `packages/qialike-app/lib`.
+ *
+ * RE-CHECKED AGAIN AGAINST 0.18.0 (tag `v0.18.0` -> `8ea164e`, the CLI's adaptation to harness
+ * 0.3.0-rc.5). The diff touches `apps/tui-bin/build.mjs`, the TUI's `hero-layout` / `index` /
+ * `conversation` / `version-footer`, and the version fields; the provider layer is untouched.
+ * `PROVIDER_TEMPLATES` stays 48 with the same routes, `llm.js` is 157,843 bytes and `models.js`
+ * 101,028 — the same bytes 0.17.0 already had — and `exports` is unchanged apart from the version,
+ * so every member declared below still resolves with the same kind. The TUI's sidebar and hero
+ * now print `qialike base: <version>` / `Base Ver: <version>` without a build-channel mark, and
+ * `index.js` moves 381,970 -> 381,934 bytes; this application never mounts that entry.
  */
 
 declare module '@qialike/qialike-app/llm' {

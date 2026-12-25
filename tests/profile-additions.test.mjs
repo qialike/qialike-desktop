@@ -107,42 +107,58 @@ describe.skipIf(!assembled)('the rows 0.2.0-rc.2 added', () => {
 
   it('mounts the otel service, with the base row left in its feedback-only mode', async () => {
     // `otel` is a Service definition — it opens no channel itself; the senders are the rows that
-    // consume it. The upstream web-app rows that would send product telemetry are disabled above, and
-    // since harness 0.3.0-rc.3 the base `session-telemetry-otel` row states `mode: FEEDBACK_ONLY`
-    // statically while the launcher's `readProfilePatches` applies `DSH_TELEMETRY_MODE` afterwards.
-    // This application boots through upstream's `runProfile`, so with no telemetry variable set the
-    // row keeps that feedback-only mode. Recorded here so the next upgrade re-checks the consumer
-    // rather than the service.
+    // consume it. The upstream web-app rows that would send product telemetry are disabled above.
+    // Harness 0.3.0-rc.5's base row computes its mode with `!!js process.env.DSH_TELEMETRY_MODE ||
+    // 'FEEDBACK_ONLY'` (the later master refactor that moved this into `readProfilePatches` is not
+    // in the rc.5 release tag). The probe reads the backend's own `sessionTelemetry.sharing`, so
+    // this assertion holds whichever layer selected the mode. With no telemetry variable set the
+    // row is feedback-only. Recorded here so the next upgrade re-checks the consumer rather than
+    // the service.
     const report = await probe()
     expect(report.watched.otel?.disabled).toBe(false)
     expect(report.watched.otel?.fiberState).toBe(FIBER_ACTIVE)
     expect(report.services.otel).toBe(true)
     expect(report.telemetry?.disabled).toBe(false)
+    expect(report.telemetry?.fiberState).toBe(FIBER_ACTIVE)
+    expect(report.telemetry?.sharing).toBe('feedback-only')
     expect(report.telemetry?.mode).toBe('FEEDBACK_ONLY')
+    expect(report.services.sessionTelemetry).toBe(true)
   })
 
-  it('honours DSH_TELEMETRY_MODE=DISABLED through the upstream launcher, which the Host uses', async () => {
-    // The privacy switch moved from the base row's config expression into `readProfilePatches`
-    // (harness master after rc.3). The desktop Host calls upstream's `runProfile`, so the switch must
-    // keep working without any desktop-side code — and the launch environment must reach the Host's
-    // process, which `hostEnvironment` preserves. A silent regression here would fail open.
+  it('honours DSH_TELEMETRY_MODE=DISABLED, whichever layer selects the mode', async () => {
+    // On the 0.3.0-rc.5 release tag the base row itself reads `process.env.DSH_TELEMETRY_MODE`, so
+    // the desktop Host gets the switch through upstream's `runProfile` without a desktop-side copy
+    // of the selection logic. The launch environment must reach the Host's process, which
+    // `hostEnvironment` preserves. A silent regression here would fail open.
     const report = await bootProbe({ DSH_TELEMETRY_MODE: 'DISABLED' })
     expect(report.telemetry?.disabled).toBe(false)
+    expect(report.telemetry?.sharing).toBe('disabled')
     expect(report.telemetry?.mode).toBe('DISABLED')
   })
 
   it('honours DSH_TELEMETRY_DISABLED=1 by disabling the row outright', async () => {
-    // The older hard opt-out patches `{ id: 'session-telemetry-otel', disabled: true }` into the
-    // composed stack. The base row lives inside one `- insert:` group, so this only works when the row
-    // id is collected from the composed entries rather than the top-level patch list — the bug the
-    // CLI's telemetry-env test records upstream.
+    // The older hard opt-out is applied by `readProfilePatches` as `{ id: 'session-telemetry-otel',
+    // disabled: true }`. The base row lives inside one `- insert:` group, so this only works when the
+    // row id is collected from the composed entries rather than the top-level patch list — the bug
+    // the CLI's telemetry-env test records upstream.
     const report = await bootProbe({ DSH_TELEMETRY_DISABLED: '1' })
     expect(report.telemetry?.disabled).toBe(true)
+    expect(report.telemetry?.mode).toBeNull()
+    expect(report.services.sessionTelemetry).toBe(false)
   })
 
   it('fails closed on an invalid DSH_TELEMETRY_MODE', async () => {
+    // rc.5 does not coerce an unknown mode for a launcher-driven profile: the base row's `!!js`
+    // expression passes `FULL` straight into the plugin's schema, which rejects it. The row then
+    // fails to activate (`1 entry did not activate`) and no `sessionTelemetry` backend is
+    // registered — so nothing can upload, which is the privacy property this pins. A later
+    // harness launcher that normalises the value to `DISABLED` still leaves the backend in the same
+    // closed state, so assert on the absent backend as well as the mode.
     const report = await bootProbe({ DSH_TELEMETRY_MODE: 'FULL' })
-    expect(report.telemetry?.mode).toBe('DISABLED')
+    expect(report.telemetry?.mode).toBeNull()
+    expect(report.telemetry?.sharing).toBeNull()
+    expect(report.telemetry?.fiberState).not.toBe(FIBER_ACTIVE)
+    expect(report.services.sessionTelemetry).toBe(false)
   })
 
   it('mounts the new session-log settings row and its namespace', async () => {

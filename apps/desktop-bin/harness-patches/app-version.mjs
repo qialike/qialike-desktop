@@ -54,7 +54,7 @@ export const APP_VERSION_TARGETS = [
 // upstream removed the row and is a quoting difference.
 //
 // HARNESS 0.3.0 MOVED THE LITERAL OUT OF THE CALL. `CurrentVersionRow` now renders
-// `t(\`general.currentVersion\`,{version})` over a local `const version=\`0.3.0-rc.3\`;` read from
+// `t(\`general.currentVersion\`,{version})` over a local `const version=\`0.3.0-rc.5\`;` read from
 // build metadata, so anchoring on the call finds zero version literals. The local declaration is
 // the only quoted `version =` assignment in the bundle (the other two are `ctx.slots.getVersion`
 // calls), so the anchor moves to it and the replacement keeps the same quote/marker handling.

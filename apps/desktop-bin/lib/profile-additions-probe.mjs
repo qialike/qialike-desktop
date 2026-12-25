@@ -100,6 +100,7 @@ try {
     productAnalytics: ctx.get('productAnalytics') !== undefined,
     otel: ctx.get('otel') !== undefined,
     sessionLog: ctx.get('sessionLog') !== undefined,
+    sessionTelemetry: ctx.get('sessionTelemetry') !== undefined,
   }
 
   const settings = ctx.get('settings')
@@ -115,10 +116,16 @@ try {
       otel: byId.get('otel') ?? null,
       uiSettingsSessionLog: byId.get('ui-settings-session-log') ?? null,
     },
-    // The Session telemetry row's effective mode after the launcher's DSH_TELEMETRY_MODE
-    // selection (harness 0.3.0-rc.3 moved it out of the base row's config expression into
-    // `readProfilePatches`). The row id is the entry's options id; the mode is what
-    // `@deepseek-ai/dsh-session-telemetry-otel` actually receives.
+    // The Session telemetry row's effective mode.
+    //
+    // DO NOT READ `entry.options.config.mode` AS THE ANSWER. On harness 0.3.0-rc.5 it is the
+    // unevaluated `!!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'` expression object,
+    // while a later master refactor made it a static string. The loader evaluates the expression
+    // and hands the result to `@deepseek-ai/dsh-session-telemetry-otel`, which publishes its
+    // selected policy as `sessionTelemetry.sharing` (`feedback-only` / `disabled`). Reading the
+    // service's own status is therefore the one spelling that survives either config shape — and
+    // it is absent when the row was disabled or failed config validation, which is the fail-closed
+    // state an invalid DSH_TELEMETRY_MODE produces on rc.5.
     telemetry: (() => {
       const entry = [...ctx.loader.entries()].find((candidate) => candidate.options?.id === 'session-telemetry-otel')
       if (entry === undefined) return null
@@ -128,7 +135,9 @@ try {
       } catch {
         disabled = 'expression threw'
       }
-      return { disabled, mode: entry.options.config?.mode ?? null }
+      const sharing = ctx.get('sessionTelemetry')?.sharing ?? null
+      const mode = sharing === 'feedback-only' ? 'FEEDBACK_ONLY' : sharing === 'disabled' ? 'DISABLED' : null
+      return { disabled, fiberState: entry.fiber?.state ?? null, sharing, mode }
     })(),
     services,
     namespaces,

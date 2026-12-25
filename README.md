@@ -65,7 +65,7 @@ brought back from the same page. A route that holds only a key — set here, or 
 ## Provider region switch
 
 Every system — including a **Simplified-Chinese** one — shows all providers and all models by default.
-The rule is the one built into CLI `0.17.0`, and this application does not reimplement it — it mounts
+The rule is the one built into CLI `0.18.0`, and this application does not reimplement it — it mounts
 the CLI's model layer, so the two products always give the same answer.
 
 To show mainland-hosted providers only, flip the switch in `~/.dsh/qialike.json`:
