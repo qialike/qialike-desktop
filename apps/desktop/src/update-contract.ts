@@ -107,6 +107,14 @@ export type UpdateFeed =
      * made this necessary.
      */
     readonly requestHeaders?: Readonly<Record<string, string>>
+    /**
+     * Whether the updater may batch differential-download ranges into one request.
+     *
+     * False for a host that answers multi-range requests with the whole file instead
+     * of `multipart/byteranges`; see `supportsMultipleRangeRequests` in
+     * `update-sources.ts`. Undefined leaves `electron-updater`'s own default alone.
+     */
+    readonly useMultipleRangeRequest?: boolean
   }
   | {
     readonly kind: 'bundled'

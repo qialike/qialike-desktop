@@ -51,7 +51,7 @@ export interface UpdaterLike {
   checkForUpdates(): Promise<unknown>
   downloadUpdate(): Promise<unknown>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
-  setFeedURL?(options: { provider: 'generic', url: string }): void
+  setFeedURL?(options: { provider: 'generic', url: string, useMultipleRangeRequest?: boolean }): void
 }
 
 /** What the coordinator needs from its surroundings. */
@@ -291,6 +291,11 @@ export class UpdateCoordinator {
       this.arm(this.schedule.next('ok'))
     } catch (error) {
       this.checked = true
+      // A failed check must not pin the feed choice for the rest of the run. The
+      // router may have kept the configured feed because no source answered, or
+      // chosen one that is now unreachable; re-asking on the next check lets a
+      // recovered network or the mirror that came back be used without a restart.
+      this.routed = undefined
       this.fail('check', error)
       this.arm(this.schedule.next('failed'))
     }
@@ -342,7 +347,13 @@ export class UpdateCoordinator {
    */
   private applyFeed(feed: UpdateFeed): void {
     if (feed.kind !== 'url') return
-    this.options.updater.setFeedURL?.({ provider: 'generic', url: feed.url })
+    this.options.updater.setFeedURL?.({
+      provider: 'generic',
+      url: feed.url,
+      // Only when the host needs the sequential path: omitting the key leaves
+      // electron-updater's default (batched multi-range requests) in place.
+      ...(feed.useMultipleRangeRequest === false ? { useMultipleRangeRequest: false } : {}),
+    })
     this.applyHeaders(feed.requestHeaders)
   }
 

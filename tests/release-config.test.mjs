@@ -161,6 +161,15 @@ describe('the update feed', () => {
     ])
   })
 
+  it('tells the updater to use single-range differential downloads for a GitCode feed', () => {
+    // GitCode's CDN answers a multi-range request with the whole file, so a build
+    // pointing directly at it must ask electron-updater for sequential single ranges.
+    const url = 'https://gitcode.com/qialike/qialike-desktop/releases/download/latest'
+    expect(configWith({ QIALIKE_DESKTOP_UPDATE_URL: url }).publish).toEqual([
+      { provider: 'generic', url, channel: 'latest', useMultipleRangeRequest: false },
+    ])
+  })
+
   it('is not shadowed by a second publish key', () => {
     // It had two for a while — the conditional spread, and a `publish: null` at the
     // end for the no-feed case. In an object literal the later key wins, so the feed

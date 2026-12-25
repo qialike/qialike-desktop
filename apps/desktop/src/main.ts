@@ -41,7 +41,7 @@ import { resolveUpdateFeed, updateFeedWarning } from './update-feed.ts'
 import { resolveUpdateScheduleConfig } from './update-schedule.ts'
 import {
   assetChoice, channelFileFor, measuringEnabled, packagedFeedUrl, packageTypeOf, requestHeadersFor,
-  routeUpdateSource, updateSources,
+  routeUpdateSource, supportsMultipleRangeRequests, updateSources,
 } from './update-sources.ts'
 import type { UpdateFeed, UpdateState } from './update-contract.ts'
 import {
@@ -578,7 +578,7 @@ async function confirmUpdate(state: UpdateState): Promise<boolean> {
 }
 
 /**
- * Attach the headers the feed's host cannot be read without.
+ * Attach the headers a feed's host cannot be read without, and the range mode it needs.
  *
  * THE ONE PLACE THAT KNOWS. A feed arrives as an override URL, as a packaged
  * `app-update.yml`, or — after routing — as neither yet. The host requirement is the
@@ -590,12 +590,17 @@ async function confirmUpdate(state: UpdateState): Promise<boolean> {
  * @param feed - the feed as resolved.
  * @returns the feed, with headers when its host needs them.
  */
-function withHostHeaders(feed: UpdateFeed): UpdateFeed {
+function withHostRequirements(feed: UpdateFeed): UpdateFeed {
   const url = feed.kind === 'url' ? feed.url : packagedFeedUrl(process.resourcesPath)
   if (url === undefined) return feed
   const headers = requestHeadersFor(url)
-  if (headers === undefined) return feed
-  return { ...feed, requestHeaders: headers }
+  const multipleRange = supportsMultipleRangeRequests(url)
+  if (headers === undefined && multipleRange) return feed
+  return {
+    ...feed,
+    ...(headers === undefined ? {} : { requestHeaders: headers }),
+    ...(multipleRange ? {} : { useMultipleRangeRequest: false }),
+  }
 }
 
 /**
@@ -641,6 +646,7 @@ function buildSourceRoute(feed: UpdateFeed): (() => Promise<UpdateFeed | undefin
       url: chosen.base,
       packagedConfig: packagedUrl !== undefined,
       ...(chosen.source?.requestHeaders === undefined ? {} : { requestHeaders: chosen.source.requestHeaders }),
+      ...(chosen.source?.useMultipleRangeRequest === false ? { useMultipleRangeRequest: false } : {}),
     }
   }
 }
@@ -672,7 +678,7 @@ async function installUpdates(): Promise<void> {
     // second and third from depending on the first: a `bundled` feed carries no URL
     // at all, so without this a build pointed at such a host could never check while
     // looking perfectly configured.
-    const feed = withHostHeaders(resolved)
+    const feed = withHostRequirements(resolved)
     // A check that works and a download that cannot: reported up front, because the
     // symptom appears much later and points nowhere near the cause.
     const warning = updateFeedWarning(feed)

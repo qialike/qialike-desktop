@@ -38,6 +38,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { DIST_DIR, ROOT, requireHostTarget } from './lib/paths.mjs'
 import { pinnedPnpmEntry, pinnedPnpmVersion, shouldShimPnpm, writePnpmShim } from './lib/pnpm-path.mjs'
 import { UNSIGNED_ENV, signingDecision } from './lib/signing.mjs'
+import { verifyPackagedCuaHelper } from './lib/cua-helper.mjs'
 import { verifyWindowsSignatures } from './lib/win-signature.mjs'
 
 /**
@@ -276,6 +277,24 @@ if (result.status !== 0) process.exit(result.status ?? 1)
 
 const outputDir = join(DIST_DIR, 'packages')
 const log = (message) => { console.log(`  • ${message}`) }
+
+// VERIFY THE RUNTIME'S SIGNED PEs BEFORE THE ARTIFACT GATE. The Computer Use
+// helper lives under `resources/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64`
+// and is NOT signed by electron-builder: it is staged from the signed npm release in
+// `build.mjs`. This gate re-checks the bytes that actually landed under `resources/dsh`,
+// so a packaging step that bypassed the build's staging or copied an unsigned local
+// helper fails here before anything is published.
+if (targetName === 'win') {
+  const cua = verifyPackagedCuaHelper({ dshDir: join(outputDir, 'win-unpacked', 'resources', 'dsh') })
+  if (!cua.ok) {
+    console.error(
+      `qialike-desktop: the packaged CUA helper is not validly signed:\n`
+      + cua.problems.map((problem) => `  - ${problem}`).join('\n'),
+    )
+    process.exit(1)
+  }
+  log(`runtime CUA helper verified: ${cua.peFiles.length} PE signature(s) valid in ${cua.helperDir}`)
+}
 
 // VERIFY THE SIGNATURE BEFORE ANY MANIFEST IS WRITTEN. This is the gate `publish.sh` used
 // to only promise: an unsigned Windows artifact that reaches the release host is

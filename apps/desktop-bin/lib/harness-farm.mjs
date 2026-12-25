@@ -87,7 +87,7 @@ export const NATIVE_PLATFORM_PREFIX = '@deepseek-ai/node-addon-system-'
  * ~20 MB of TypeScript incremental state with no runtime meaning. The test
  * directories are large and are never imported by a running profile.
  */
-const EXCLUDED_NAMES = new Set(['node_modules', '.git', 'test', 'tests'])
+const EXCLUDED_NAMES = new Set(['node_modules', '.git', 'test', 'tests', '.build'])
 
 /** Whether one path component should be skipped when copying a package. */
 function isExcludedName(name) {

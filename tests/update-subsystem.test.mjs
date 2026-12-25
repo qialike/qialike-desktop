@@ -39,7 +39,7 @@ function inertTimers() {
 /** An updater that does nothing until a test tells it to. */
 function fakeUpdater(overrides = {}) {
   const listeners = new Map()
-  const calls = { check: 0, download: 0, install: 0, feedUrls: [], headerSets: [] }
+  const calls = { check: 0, download: 0, install: 0, feedUrls: [], feedOptions: [], headerSets: [] }
   let headers = null
   const updater = {
     currentVersion: { version: '0.1.0' },
@@ -58,7 +58,7 @@ function fakeUpdater(overrides = {}) {
     async checkForUpdates() { calls.check += 1 },
     async downloadUpdate() { calls.download += 1 },
     quitAndInstall() { calls.install += 1 },
-    setFeedURL(options) { calls.feedUrls.push(options.url) },
+    setFeedURL(options) { calls.feedUrls.push(options.url); calls.feedOptions.push(options) },
     ...overrides,
   }
   return {
@@ -203,7 +203,14 @@ describe('presentUpdate', () => {
   })
 
   it('classifies a transport failure separately from any other', () => {
-    for (const message of ['fetch failed: ENOTFOUND', 'Error: ETIMEDOUT', 'net::ERR_NAME_NOT_RESOLVED']) {
+    for (const message of [
+      'fetch failed: ENOTFOUND',
+      'Error: ETIMEDOUT',
+      'net::ERR_NAME_NOT_RESOLVED',
+      // Chromium's own timeout spelling, which is what an unreachable update feed
+      // reports through electron-updater's net.request.
+      'Error: net::ERR_CONNECTION_TIMED_OUT',
+    ]) {
       expect(updateFailureKind({ phase: 'error', failedOperation: 'check', message })).toBe('check-network')
     }
     // A non-network failure keeps the operation alone: "could not install" is not
@@ -559,5 +566,33 @@ describe('the feed a routed host needs', () => {
     instance.start({ immediate: true })
     expect(fake.updater.requestHeaders).toEqual(source)
     expect(fake.updater.requestHeaders).not.toBe(source)
+  })
+})
+
+describe('the range mode a routed host needs', () => {
+  const GITCODE_FEED = 'https://gitcode.com/qialike/qialike-desktop/releases/download/latest'
+
+  it('hands the single-range requirement to the updater', () => {
+    // GitCode answers multi-range requests with the whole installer, so electron-updater
+    // would reject the differential response and fall back to downloading all 222 MB.
+    // Passing useMultipleRangeRequest: false selects its sequential single-range path.
+    const { coordinator: instance, fake } = coordinator({
+      feed: { kind: 'url', url: GITCODE_FEED, packagedConfig: true, useMultipleRangeRequest: false },
+    })
+    instance.start({ immediate: true })
+    expect(fake.calls.feedOptions).toEqual([
+      { provider: 'generic', url: GITCODE_FEED, useMultipleRangeRequest: false },
+    ])
+  })
+
+  it('leaves the updater default alone for a host that supports multi-range', () => {
+    const { coordinator: instance, fake } = coordinator({
+      feed: { kind: 'url', url: 'https://updates.example/qialike', packagedConfig: true },
+    })
+    instance.start({ immediate: true })
+    expect(fake.calls.feedOptions).toEqual([
+      { provider: 'generic', url: 'https://updates.example/qialike' },
+    ])
+    expect('useMultipleRangeRequest' in fake.calls.feedOptions[0]).toBe(false)
   })
 })

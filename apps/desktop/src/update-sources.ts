@@ -11,7 +11,7 @@
  * THE ORDER OF THE QUESTIONS IS THE POLICY.
  *
  *   1. one source configured        -> nothing to choose; it stays
- *   2. neither can serve a release  -> the configured one stays
+ *   2. neither can serve a release  -> the GitCode mirror is kept
  *   3. exactly one can              -> that one is pinned
  *   4. only one names the newest    -> that one is pinned, unmeasured
  *   5. two or more name the newest  -> sample each, pin the faster
@@ -35,11 +35,15 @@
  * process; a long-lived session therefore keeps the route it started with (the
  * price of not re-measuring, and the reason `MEASURE_ENV` exists).
  *
- * IT CANNOT MAKE THINGS WORSE. Every path that reaches no conclusion returns the
- * configured source, so the worst case is exactly the behaviour this shell had
- * before routing existed — including "both hosts are unreachable", where keeping
- * the configured one means the ordinary check runs and reports an ordinary network
- * failure, rather than updates silently becoming inert.
+ * FALLING BACK TO GITCODE, NOT GITHUB. A build bakes in GitHub as the configured
+ * source, and GitHub is the host a mainland network most often cannot reach. When
+ * neither probe answers, the ordinary check still has to ask *somewhere*: asking
+ * GitHub again is the address that just failed, while GitCode is the mirror that
+ * carries the same release and is reachable from the network where GitHub is not.
+ * So a build that has a mirror falls back to the mirror. A build with no mirror —
+ * a fork's own server, a test feed — keeps the only configured source, and a
+ * check that still fails reports an ordinary network failure rather than updates
+ * silently becoming inert.
  *
  * GITCODE IS NOT GITHUB SHAPED. GitHub's `.../releases/latest/download` and
  * GitCode's `.../releases/download/latest` are different paths with the same
@@ -71,6 +75,17 @@ export interface UpdateSource {
    * @see GITCODE_MANIFEST_HEADERS for what GitCode needs and why.
    */
   readonly requestHeaders?: Readonly<Record<string, string>>
+  /**
+   * Whether `electron-updater` may batch a differential download's ranges into
+   * one multi-range request for this host.
+   *
+   * False for a host that answers such a request with the whole file instead of
+   * `multipart/byteranges`. Undefined means the updater's default, which is to
+   * batch.
+   *
+   * @see supportsMultipleRangeRequests for the measurement behind this.
+   */
+  readonly useMultipleRangeRequest?: boolean
 }
 
 /** The primary host, whose address a build bakes in. */
@@ -116,6 +131,40 @@ export const GITCODE_SOURCE_ID = 'gitcode'
  * application against the real hosts and would report the 404.
  */
 export const GITCODE_MANIFEST_HEADERS: Readonly<Record<string, string>> = { 'private-token': '' }
+
+/**
+ * Whether a host answers a multi-range request with `multipart/byteranges`.
+ *
+ * THIS IS WHY AN UPDATE FROM GITCODE DOWNLOADED THE WHOLE INSTALLER. `electron-updater`
+ * enables multi-range differential downloads for every generic provider except S3. That
+ * mode sends one request carrying many ranges and requires a `206` answer whose
+ * Content-Type is `multipart/byteranges`. Measured against the published GitCode release:
+ *
+ *     GET /.../qialike-desktop-win-x64.exe
+ *     Range: bytes=0-15,100-115
+ *       -> 302 gitcode.com -> file-cdn.gitcode.com
+ *       -> 200 application/octet-stream   (the whole 222107672-byte file)
+ *
+ * so `multipleRangeDownloader.js` rejects it with `Content-Type "multipart/byteranges" is
+ * expected, but got "application/octet-stream"`, and `AppUpdater.differentialDownloadInstaller`
+ * catches that and returns "fall back to full download". A single range is honoured
+ * (`206 Partial Content`), which is what the updater's sequential differential path uses
+ * when `useMultipleRangeRequest` is false. That path fetched the 35 MB of changed blocks in
+ * under a minute here instead of the full 222 MB.
+ *
+ * @param base - the feed base URL.
+ * @returns false for GitCode hosts, true for everything else (and for a value that is not
+ *   a URL, where the caller has already validated the address).
+ */
+export function supportsMultipleRangeRequests(base: string): boolean {
+  let host: string
+  try {
+    host = new URL(base).hostname.toLowerCase()
+  } catch {
+    return true
+  }
+  return !(host === 'gitcode.com' || host.endsWith('.gitcode.com'))
+}
 
 /**
  * The documented switch that records no comparison at all.
@@ -228,6 +277,9 @@ export function mirrorFor(base: string): UpdateSource | undefined {
     // Without this the manifest request gains `?noCache=` and GitCode answers 404.
     // See GITCODE_MANIFEST_HEADERS.
     requestHeaders: GITCODE_MANIFEST_HEADERS,
+    // GitCode answers a multi-range request with the whole file, so the updater must
+    // fall back to its sequential single-range path. See supportsMultipleRangeRequests.
+    useMultipleRangeRequest: false,
   }
 }
 
@@ -250,6 +302,7 @@ export function updateSources(base: string | undefined): UpdateSource[] {
     label: ownHeaders === undefined ? 'github' : 'gitcode',
     base: normalized,
     ...(ownHeaders === undefined ? {} : { requestHeaders: ownHeaders }),
+    ...(supportsMultipleRangeRequests(normalized) ? {} : { useMultipleRangeRequest: false }),
   }
   const mirror = mirrorFor(normalized)
   return mirror === undefined ? [primary] : [primary, mirror]
@@ -678,7 +731,13 @@ export async function routeUpdateSource(options: {
   }
 
   if (usable.length === 0) {
-    return summarize('no source can serve this release; keeping the configured one', undefined)
+    const fallback = probes.find((probe) => probe.source.id === GITCODE_SOURCE_ID) ?? probes[0]
+    return summarize(
+      fallback?.source.id === GITCODE_SOURCE_ID
+        ? 'no source answered; falling back to the GitCode mirror'
+        : 'no source can serve this release; keeping the configured one',
+      fallback,
+    )
   }
   const only = usable[0]
   if (usable.length === 1 && only !== undefined) {

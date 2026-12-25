@@ -26,7 +26,7 @@ import {
   MEASURE_BYTES, MEASURE_ENV,
   assetChoice, channelFileFor, compareVersions, manifestFiles, manifestVersion, measuringEnabled,
   measureThroughput, mirrorFor, newestByVersion, parseVersion, pickAsset, probeSource,
-  requestHeadersFor, routeUpdateSource, updateSources,
+  requestHeadersFor, routeUpdateSource, supportsMultipleRangeRequests, updateSources,
 } from '../apps/desktop/src/update-sources.ts'
 
 const GITHUB = 'https://github.com/qialike/qialike-desktop/releases/latest/download'
@@ -149,6 +149,30 @@ describe('mirrorFor', () => {
     const headers = GITCODE_MANIFEST_HEADERS
     expect(Object.keys(headers)).toEqual(['private-token'])
     expect(headers['private-token']).toBe('')
+  })
+
+  it('marks the mirror as single-range only', () => {
+    // GitCode's CDN answers a multi-range request with the whole file instead of
+    // multipart/byteranges, which makes electron-updater fall back to a full download.
+    // The sequential path is the one it honours, so the source carries the setting.
+    expect(mirrorFor(GITHUB)?.useMultipleRangeRequest).toBe(false)
+    expect(updateSources(GITHUB)[0]?.useMultipleRangeRequest).toBeUndefined()
+    expect(updateSources(GITCODE)[0]?.useMultipleRangeRequest).toBe(false)
+  })
+})
+
+describe('supportsMultipleRangeRequests', () => {
+  it('is false for GitCode hosts, whose CDN returns the whole file for multi-range', () => {
+    expect(supportsMultipleRangeRequests(GITCODE)).toBe(false)
+    expect(supportsMultipleRangeRequests('https://gitcode.com/a/b/releases/download/latest/')).toBe(false)
+    expect(supportsMultipleRangeRequests('https://file-cdn.gitcode.com/a/b/x')).toBe(false)
+  })
+
+  it('is true for hosts that honour multipart/byteranges and for non-URLs', () => {
+    expect(supportsMultipleRangeRequests(GITHUB)).toBe(true)
+    expect(supportsMultipleRangeRequests('https://updates.example/qialike')).toBe(true)
+    expect(supportsMultipleRangeRequests('https://gitcode.com.evil.example/x')).toBe(true)
+    expect(supportsMultipleRangeRequests('not a url')).toBe(true)
   })
 })
 
@@ -480,15 +504,35 @@ describe('routeUpdateSource', () => {
     expect(route.base).toBe('https://updates.example/qialike')
   })
 
-  it('keeps the configured source when neither can serve the release', async () => {
+  it('falls back to the GitCode mirror when neither can serve the release', async () => {
+    // The build's baked-in address is GitHub, which is the host most likely to be
+    // unreachable here. Asking it again after both probes failed would retry the
+    // address that just failed; the mirror carries the same release.
     const route = await routeUpdateSource({
       ...base,
       sources: updateSources(GITHUB),
       fetchFn: fakeFetch({}, []),
       log: () => {},
     })
-    expect(route.base).toBe(GITHUB)
+    expect(route.base).toBe(GITCODE)
+    expect(route.source?.id).toBe('gitcode')
+    expect(route.reason).toContain('GitCode')
     expect(route.speeds).toEqual([])
+    expect(route.probes.every((probe) => !probe.usable)).toBe(true)
+  })
+
+  it('keeps the configured source when there is no mirror to fall back to', async () => {
+    // A fork's own server has no GitCode mirror derived for it; there is nothing
+    // else to try, so the only configured source stays.
+    const url = 'https://updates.example/qialike'
+    const route = await routeUpdateSource({
+      ...base,
+      sources: updateSources(url),
+      fetchFn: fakeFetch({}, []),
+      log: () => {},
+    })
+    expect(route.base).toBe(url)
+    expect(route.source?.id).toBe('github')
   })
 
   it('pins the only source that can serve it, without measuring', async () => {
@@ -712,7 +756,10 @@ describe('the coordinator’s use of the router', () => {
         listeners.set(event, [...(listeners.get(event) ?? []), listener])
         return updater
       },
-      async checkForUpdates() { calls.check += 1 },
+      async checkForUpdates() {
+        calls.check += 1
+        await options.checkForUpdates?.(calls.check)
+      },
       async downloadUpdate() {},
       quitAndInstall() {},
       setFeedURL(settings) { calls.feedUrls.push(settings.url) },
@@ -757,6 +804,27 @@ describe('the coordinator’s use of the router', () => {
     expect(calls.routes).toBe(0)
     await coordinator.check()
     expect(calls.routes).toBe(1)
+  })
+
+  it('consults the router again after a failed check', async () => {
+    // A failed check must not pin the chosen feed for the rest of the run: if the
+    // router kept GitHub because both hosts timed out, or picked a host that then
+    // failed, the next check has to be allowed to choose again — e.g. after the
+    // user leaves an intranet or a mirror recovers — without restarting the app.
+    let attempts = 0
+    const { coordinator, calls } = harness({
+      route: async () => undefined,
+      checkForUpdates: () => {
+        attempts += 1
+        if (attempts === 1) throw new Error('net::ERR_CONNECTION_TIMED_OUT')
+      },
+    })
+    coordinator.start({ immediate: true })
+    await coordinator.check()
+    expect(coordinator.status()).toEqual({ phase: 'error', failure: 'check-network' })
+    await coordinator.check()
+    expect(calls.routes).toBe(2)
+    expect(coordinator.status().phase).not.toBe('error')
   })
 
   it('hands the routed feed to the updater', async () => {

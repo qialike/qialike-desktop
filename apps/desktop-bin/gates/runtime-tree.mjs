@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { DIST_DIR } from '../lib/paths.mjs'
+import { verifyPackagedCuaHelper } from '../lib/cua-helper.mjs'
 import { NATIVE_ENTRY_PACKAGE, nativePlatformPackage, targetHasNoNativePrebuild } from '../lib/harness-farm.mjs'
 import { ENGINE_EXECUTABLE, engineBinDir, engineRuntimeRequirements } from '../lib/vc-runtime.mjs'
 
@@ -294,6 +295,60 @@ export function checkNoNonRuntimeFiles(root = runtimeDir()) {
 }
 
 /**
+ * Check the Windows Computer Use helper in the runtime tree.
+ *
+ * The helper's PE files are not signed by electron-builder; they come from the
+ * signed npm release staged by the build. This gate verifies the staged bytes
+ * again: `cua-helper.json` present, every file matching its SHA-256, and every
+ * PE validly signed with a timestamp by an expected publisher. Unsigned local
+ * helper output is exactly the Smart App Control failure this prevents.
+ *
+ * @param root - the tree root.
+ * @param run - PowerShell runner, injected for tests.
+ * @returns one violation per problem, empty when clean or not a Windows tree.
+ */
+export function checkCuaHelper(root = runtimeDir(), run) {
+  const descriptorPath = join(root, 'desktop-runtime.json')
+  if (!existsSync(descriptorPath)) return []
+  const descriptor = JSON.parse(readFileSync(descriptorPath, 'utf8'))
+  if (descriptor.platform !== 'win32' || descriptor.arch !== 'x64') return []
+  const result = verifyPackagedCuaHelper({ dshDir: root, ...(run === undefined ? {} : { run }) })
+  return result.problems.map((problem) => ({ detail: `CUA helper signature gate: ${problem}` }))
+}
+
+/**
+ * Reject any build-intermediate directory that leaked into the runtime tree.
+ *
+ * `.build` is dotnet's intermediate output for the CUA helper (it held duplicate
+ * unsigned executables); it is excluded from the farm and must never appear in
+ * the packaged tree.
+ *
+ * @param root - the tree root.
+ * @returns one violation when such a directory exists.
+ */
+export function checkNoBuildDirectories(root = runtimeDir()) {
+  if (!existsSync(root)) return []
+  const found = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink() || !entry.isDirectory()) continue
+      const path = join(dir, entry.name)
+      if (entry.name === '.build') {
+        found.push(relative(root, path).split(sep).join('/'))
+        continue
+      }
+      walk(path)
+    }
+  }
+  walk(root)
+  if (found.length === 0) return []
+  return [{
+    detail: `the tree carries build-intermediate directories: ${found.join(', ')}. `
+      + 'Exclude them from the farm; they are not runtime payload.',
+  }]
+}
+
+/**
  * Gate entry point.
  * @returns `{ ok, violations }`.
  */
@@ -303,6 +358,8 @@ export function run() {
     ...checkNativeRungs(),
     ...checkEngineRuntime(),
     ...checkNoNonRuntimeFiles(),
+    ...checkCuaHelper(),
+    ...checkNoBuildDirectories(),
   ]
   return { ok: violations.length === 0, violations }
 }

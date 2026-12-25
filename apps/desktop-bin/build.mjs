@@ -19,6 +19,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { applyHarnessPatches } from './lib/apply-patches.mjs'
+import { stageSignedCuaHelper } from './lib/cua-helper.mjs'
 import { stageWebFrontendSchemed } from './harness-patches/app-scheme.mjs'
 import { applyWebShadow } from './lib/web-shadow.mjs'
 import {
@@ -202,6 +203,18 @@ async function main(options) {
   const appVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
   const patched = await applyHarnessPatches({ farmDir: FARM_DIR, version: appVersion, log })
   const pruned = selectNativePrebuilds({ farmDir: FARM_DIR, platform: parts.platform, arch: parts.arch, log })
+  // Windows Computer Use ships a native helper. A local harness checkout builds
+  // it unsigned, which Smart App Control blocks; the npm release of the same
+  // package is signed and carries a manifest. Stage that signed payload here,
+  // before the runtime tree and its descriptor are written, and drop the
+  // checkout's intermediate `native/.build` output.
+  const cuaHelper = await stageSignedCuaHelper({
+    farmDir: FARM_DIR,
+    platform: parts.platform,
+    arch: parts.arch,
+    cacheDir: join(ROOT, '.build-scratch', 'cua-helper'),
+    log,
+  })
 
   // ── verify the target's native prebuilds ──
   // A binary with no alternative stops the build; a missing fallback rung is
@@ -246,6 +259,7 @@ async function main(options) {
       // kernel confinement rather than implying every machine does.
       degradedRungs: degraded.map((gap) => ({ path: gap.path, why: gap.why })),
     },
+    ...(cuaHelper === undefined ? {} : { cuaHelper }),
   }
   const descriptorPath = join(ROOT, 'dist', `build-${target}.json`)
   mkdirSync(join(ROOT, 'dist'), { recursive: true })

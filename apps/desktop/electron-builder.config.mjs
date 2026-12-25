@@ -105,6 +105,33 @@ const willSign = Boolean(process.env.CSC_LINK ?? process.env.CSC_NAME)
 const notarize = willSign
   && Boolean(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)
 
+/**
+ * The update feed address this build is configured with, if any.
+ *
+ * Read once here because the publish block below and the GitCode range setting both
+ * depend on it. The empty string stands for "no feed", the same as an unset variable.
+ */
+const updateUrl = process.env.QIALIKE_DESKTOP_UPDATE_URL ?? ''
+
+/**
+ * Whether the build's feed is on GitCode, whose CDN cannot answer a multi-range request
+ * with `multipart/byteranges`.
+ *
+ * Written into `app-update.yml` as `useMultipleRangeRequest: false` so a package built
+ * directly against GitCode gets the updater's sequential single-range path even when no
+ * runtime routing happens. A package built against GitHub is routed to GitCode at run
+ * time instead, where `update-sources.ts` carries the same setting to `setFeedURL`.
+ */
+const updateFeedNeedsSingleRange = (() => {
+  try {
+    const host = new URL(updateUrl).hostname.toLowerCase()
+    return host === 'gitcode.com' || host.endsWith('.gitcode.com')
+  } catch {
+    // Empty or malformed: no feed, or the publisher's own validation will report it.
+    return false
+  }
+})()
+
 export default {
   appId: 'com.qialike.desktop',
   productName: 'Qialike',
@@ -268,15 +295,19 @@ export default {
    * out of the way — the correct behaviour for the many builds of this application
    * that nobody publishes updates for.
    */
-  ...(process.env.QIALIKE_DESKTOP_UPDATE_URL === undefined || process.env.QIALIKE_DESKTOP_UPDATE_URL === ''
+  ...(updateUrl === ''
     ? { publish: null }
     : {
         publish: [{
           provider: 'generic',
-          url: process.env.QIALIKE_DESKTOP_UPDATE_URL,
+          url: updateUrl,
           // Both channels electron-builder emits, so one directory can serve every
           // platform's feed without a rewrite.
           channel: 'latest',
+          // GitCode answers a multi-range differential request with the whole file,
+          // making electron-updater fall back to downloading all of it. Sequential
+          // single ranges are honoured. See updateFeedNeedsSingleRange above.
+          ...(updateFeedNeedsSingleRange ? { useMultipleRangeRequest: false } : {}),
         }],
       }),
 
