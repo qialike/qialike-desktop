@@ -9,6 +9,16 @@ clause saying what it means for the user. Do not wrap it, do not add a second se
 commit hash — engineering detail, evidence and open questions belong in the maintainers' own
 development record, which is not published with this repository.
 
+## [0.11.0] - 2026-12-25
+
+### Changed
+
+- **Harness `0.3.0-rc.5`, CLI `0.18.0`** — `bash` / `pwsh` calls that omit `description` now run instead of failing validation; the provider catalogue, limits and gateway tables are unchanged.
+
+### Fixed
+
+- **A shell command that outlives its timeout no longer shows as completed** — the tool card stays generic when the command continues as a background job.
+
 ## [0.10.0] - 2026-12-16
 
 ### Changed
