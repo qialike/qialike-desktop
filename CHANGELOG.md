@@ -9,6 +9,19 @@ clause saying what it means for the user. Do not wrap it, do not add a second se
 commit hash — engineering detail, evidence and open questions belong in the maintainers' own
 development record, which is not published with this repository.
 
+## [0.11.1] - 2026-12-25
+
+### Changed
+
+- **Windows Computer Use ships the signed helper** — Smart App Control no longer blocks the helper that a local build left unsigned.
+- **Updates from the GitCode mirror download only the changed blocks** — the updater uses sequential single-range requests instead of downloading the whole installer.
+
+### Fixed
+
+- **Updates fall back to the GitCode mirror when neither source answers** — a network that cannot reach GitHub still checks and downloads updates.
+- **A failed update check routes again on the next try** — leaving an unreachable network or waiting for a mirror to recover no longer needs an application restart.
+- **A timed-out update feed is reported as a network failure** — `ERR_CONNECTION_TIMED_OUT` no longer shows as an unknown error.
+
 ## [0.11.0] - 2026-12-25
 
 ### Changed
